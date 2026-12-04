@@ -2,7 +2,10 @@ module dirsync
 
 go 1.27.4
 
-require github.com/wailsapp/wails/v3 v3.0.0
+require (
+	github.com/wailsapp/wails/v3 v3.0.0
+	golang.org/x/text v0.44.0
+)
 
 require (
 	github.com/adrg/xdg v0.5.3 // indirect
