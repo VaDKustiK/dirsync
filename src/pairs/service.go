@@ -30,9 +30,10 @@ type ShareView struct {
 }
 
 type View struct {
-	Pairs   []PairView  `json:"pairs"`
-	Shares  []ShareView `json:"shares"`
-	Pending []ShareView `json:"pending"`
+	Pairs    []PairView   `json:"pairs"`
+	Shares   []ShareView  `json:"shares"`
+	Pending  []ShareView  `json:"pending"`
+	Transfer TransferView `json:"transfer"`
 }
 
 type pendingShare struct {
@@ -47,16 +48,21 @@ type Service struct {
 	send    devices.RequestFunc
 	pick    func(string) (string, error)
 
-	mu         sync.Mutex
-	config     settings
-	pending    map[string]pendingShare
-	serving    map[string]context.CancelFunc
-	scan       context.CancelFunc
-	picking    bool
-	closed     bool
-	preview    *localfs.Preview
-	previewID  string
-	previewSeq uint64
+	mu             sync.Mutex
+	config         settings
+	pending        map[string]pendingShare
+	serving        map[string]context.CancelFunc
+	scan           context.CancelFunc
+	picking        bool
+	closed         bool
+	preview        *localfs.Preview
+	previewID      string
+	previewSeq     uint64
+	source         localfs.Snapshot
+	previewSession uint64
+	outgoing       *transferRun
+	incoming       *remoteTransfer
+	transfer       TransferView
 }
 
 func NewService(dir string, peerService *devices.Service, pick func(string) (string, error)) (*Service, error) {
@@ -77,6 +83,7 @@ func (s *Service) Status() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	view := View{Pairs: []PairView{}, Shares: []ShareView{}, Pending: []ShareView{}}
+	view.Transfer = s.transfer
 	for _, pair := range s.config.Pairs {
 		view.Pairs = append(view.Pairs, PairView{pair.Pair, pair.Local.Path})
 	}
@@ -148,8 +155,8 @@ func (s *Service) ReversePair(id string) error {
 func (s *Service) change(id string, edit func(*savedPair)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.scan != nil {
-		return errors.New("wait for the comparison to finish")
+	if s.scan != nil || s.outgoing != nil {
+		return errors.New("wait for the comparison or transfer to finish")
 	}
 	pair, ok := s.config.Pairs[id]
 	if !ok {
@@ -174,8 +181,8 @@ func (s *Service) change(id string, edit func(*savedPair)) error {
 func (s *Service) RemovePair(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.scan != nil {
-		return errors.New("wait for the comparison to finish")
+	if s.scan != nil || s.outgoing != nil {
+		return errors.New("wait for the comparison or transfer to finish")
 	}
 	next := s.copySettings()
 	delete(next.Pairs, id)
@@ -224,6 +231,7 @@ func (s *Service) save(next settings) error {
 func (s *Service) clearPreview(id string) {
 	if s.previewID == id {
 		s.preview, s.previewID = nil, ""
+		s.source = localfs.Snapshot{}
 	}
 }
 
@@ -255,6 +263,12 @@ func (s *Service) ServiceShutdown() error {
 	}
 	for _, cancel := range s.serving {
 		cancel()
+	}
+	if s.outgoing != nil {
+		s.outgoing.cancel()
+	}
+	if s.incoming != nil {
+		s.endRemote("cancelled", "DirSync closed.")
 	}
 	return nil
 }

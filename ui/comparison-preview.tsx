@@ -44,10 +44,14 @@ export function ComparisonPreview({
 	initial,
 	mode,
 	invoke = call,
+	onSync,
+	direction,
 }: {
 	initial: ComparisonPage;
 	mode: string;
 	invoke?: typeof call;
+	onSync?: (revision: number) => Promise<void>;
+	direction?: string;
 }) {
 	const [results, setResults] = useState(initial);
 	const [filter, setFilter] = useState<Filter>("all");
@@ -174,6 +178,25 @@ export function ComparisonPreview({
 				and {selection.folders} {selection.folders === 1 ? "folder" : "folders"}{" "}
 				· {formatBytes(selection.bytes)}
 			</p>
+			{onSync && (
+				<div className="folder-actions">
+					<span>{direction}</span>
+					<button
+						className="action primary-action"
+						type="button"
+						disabled={pending || !(selection.files || selection.folders)}
+						onClick={() => {
+							setPending(true);
+							setError("");
+							void onSync(results.revision)
+								.catch((err) => setError(String(err)))
+								.finally(() => setPending(false));
+						}}
+					>
+						Sync
+					</button>
+				</div>
+			)}
 			{error && <p role="alert">{error}</p>}
 			{results.pages > 1 && (
 				<div className="folder-actions comparison-pages">

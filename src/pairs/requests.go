@@ -102,6 +102,18 @@ func (s *Service) request(ctx context.Context, peer string, request folderReques
 }
 
 func (s *Service) handle(ctx context.Context, peer devices.Peer, session uint64, data []byte) ([]byte, error) {
+	var envelope struct {
+		Transfer string `json:"transfer"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return nil, errors.New("invalid request")
+	}
+	if envelope.Transfer != "" {
+		return s.handleTransfer(ctx, peer, session, data)
+	}
+	if len(data) > 1024 {
+		return nil, errors.New("invalid directory pair request")
+	}
 	var request folderRequest
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -293,11 +305,17 @@ func (s *Service) forget(peer string) error {
 	if s.config.Pairs[s.previewID].PeerID == peer {
 		s.clearPreview(s.previewID)
 	}
+	if s.incoming != nil && strings.HasPrefix(s.incoming.key, peer+"/") {
+		s.endRemote("cancelled", "Device trust was removed.")
+	}
 	return nil
 }
 
 func (s *Service) cancelShare(key string) {
 	if cancel := s.serving[key]; cancel != nil {
 		cancel()
+	}
+	if s.incoming != nil && s.incoming.key == key {
+		s.endRemote("cancelled", "Folder approval changed.")
 	}
 }

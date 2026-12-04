@@ -2,6 +2,8 @@ package localfs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -168,5 +170,33 @@ func TestServiceRequiresApprovedFolders(t *testing.T) {
 	result, err := service.ScanFolders(context.Background())
 	if err != nil || result.Source.Files != 1 || result.Destination.Files != 0 {
 		t.Fatalf("got %+v, %v", result, err)
+	}
+}
+
+func TestStagedFileDoesNotReplaceLateDestination(t *testing.T) {
+	dir := t.TempDir()
+	root, err := ApproveFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("staged contents")
+	transfer, err := root.Stage(TransferItem{Path: "result", Kind: "file", Size: int64(len(content))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(transfer.Close)
+	if err := transfer.WriteChunk(content); err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, dir, "result", "late destination")
+	digest := sha256.Sum256(content)
+	if err := transfer.Commit(t.Context(), hex.EncodeToString(digest[:])); err == nil {
+		t.Fatal("commit replaced an existing destination")
+	} else if !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("expected a no-clobber failure, got %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "result"))
+	if err != nil || string(got) != "late destination" {
+		t.Fatalf("the late destination changed: %q %v", got, err)
 	}
 }

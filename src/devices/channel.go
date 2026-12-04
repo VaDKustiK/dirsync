@@ -13,7 +13,8 @@ import (
 
 const (
 	MaxResponseSize = 16 << 20
-	maxRequestSize  = 1024
+	maxRequestSize  = MaxResponseSize
+	maxErrorSize    = 1024
 	requestTimeout  = 5 * time.Minute
 )
 
@@ -36,6 +37,16 @@ func AttachRequests(s *Service, handler RequestHandler, onForget func(string) er
 		s.mu.Unlock()
 		return channel.request(ctx, body)
 	}
+}
+
+func ConnectionContext(s *Service, id uint64) (context.Context, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.active
+	if current == nil || current.id != id || current.phase != "connected" || current.ctx.Err() != nil {
+		return nil, false
+	}
+	return current.ctx, true
 }
 
 type reply struct {
@@ -191,7 +202,7 @@ func (c *peerChannel) dispatch(ctx context.Context, header message, reader *bufi
 		}()
 		return nil
 	case "response":
-		if header.Size < 0 || header.Size > MaxResponseSize || header.Failed && header.Size > maxRequestSize {
+		if header.Size < 0 || header.Size > MaxResponseSize || header.Failed && header.Size > maxErrorSize {
 			break
 		}
 		body := make([]byte, header.Size)
@@ -231,7 +242,7 @@ func (c *peerChannel) sendReply(id uint64, body []byte, err error) error {
 	}
 	if err != nil {
 		body = []byte(err.Error())
-		body = body[:min(len(body), maxRequestSize)]
+		body = body[:min(len(body), maxErrorSize)]
 	}
 	return c.write(message{Type: "response", ID: id, Failed: err != nil}, body)
 }

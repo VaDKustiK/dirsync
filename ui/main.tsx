@@ -4,13 +4,14 @@ import { Devices, useDeviceStatus } from "./devices.tsx";
 import { DirectoryPairs, usePairStatus } from "./directory-pairs.tsx";
 import { LocalFolders } from "./local-folders.tsx";
 import { readTheme, saveTheme, themes } from "./theme.ts";
+import { Transfers } from "./transfers.tsx";
 import "./style.css";
 
 const sections = {
 	Overview: null,
 	Devices: null,
 	"Directory Pairs": null,
-	Transfers: ["No transfers", "Sync activity and results will appear here."],
+	Transfers: null,
 	Settings: null,
 };
 
@@ -21,7 +22,6 @@ function App() {
 	const [theme, setTheme] = useState(() => readTheme(window.localStorage));
 	const deviceStatus = useDeviceStatus(true);
 	const pairStatus = usePairStatus();
-	const emptyState = sections[section];
 
 	function selectTheme(value: typeof theme) {
 		saveTheme(window.localStorage, value);
@@ -52,6 +52,16 @@ function App() {
 			</aside>
 			<main aria-labelledby="page-heading">
 				<h1 id="page-heading">{section}</h1>
+				{section !== "Transfers" &&
+					pairStatus?.transfer?.phase === "approval" && (
+						<button
+							className="action primary-action"
+							type="button"
+							onClick={() => setSection("Transfers")}
+						>
+							Review sync request
+						</button>
+					)}
 				{section !== "Directory Pairs" && !!pairStatus?.pending.length && (
 					<button
 						className="action primary-action"
@@ -62,7 +72,11 @@ function App() {
 					</button>
 				)}
 				<div hidden={section !== "Directory Pairs"}>
-					<DirectoryPairs status={pairStatus} device={deviceStatus} />
+					<DirectoryPairs
+						status={pairStatus}
+						device={deviceStatus}
+						onTransfer={() => setSection("Transfers")}
+					/>
 					<LocalFolders />
 				</div>
 				{section === "Overview" && (
@@ -76,12 +90,7 @@ function App() {
 					</section>
 				)}
 				{section === "Devices" && <Devices status={deviceStatus} />}
-				{emptyState && (
-					<section className="panel empty-state">
-						<h2>{emptyState[0]}</h2>
-						<p>{emptyState[1]}</p>
-					</section>
-				)}
+				{section === "Transfers" && <Transfers status={pairStatus?.transfer} />}
 				{section === "Settings" && (
 					<fieldset className="panel">
 						<legend>Appearance</legend>

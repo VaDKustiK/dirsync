@@ -16,7 +16,7 @@ func (s *Service) CompareFolders(parent context.Context, id, mode string) (local
 	device := s.devices.Status()
 	s.mu.Lock()
 	pair, exists := s.config.Pairs[id]
-	if s.closed || s.scan != nil || !exists {
+	if s.closed || s.scan != nil || s.outgoing != nil || s.incoming != nil || !exists {
 		s.mu.Unlock()
 		return localfs.ComparisonPage{}, errors.New("comparison is unavailable")
 	}
@@ -27,6 +27,7 @@ func (s *Service) CompareFolders(parent context.Context, id, mode string) (local
 	ctx, cancel := context.WithCancel(parent)
 	s.scan = cancel
 	s.preview, s.previewID = nil, ""
+	s.source = localfs.Snapshot{}
 	s.mu.Unlock()
 	defer func() {
 		cancel()
@@ -72,6 +73,7 @@ func (s *Service) CompareFolders(parent context.Context, id, mode string) (local
 	}
 	s.previewSeq++
 	s.preview, s.previewID = preview, id
+	s.source, s.previewSession = source, device.Session
 	return preview.Page(s.previewSeq, "all", "", 0), nil
 }
 

@@ -4,6 +4,7 @@ import {
 	ComparisonPreview,
 } from "./comparison-preview.tsx";
 import type { DeviceStatus } from "./devices.tsx";
+import type { TransferStatus } from "./transfers.tsx";
 
 type Pair = {
 	id: string;
@@ -23,9 +24,14 @@ type Share = {
 	folder: string;
 };
 
-type PairStatus = { pairs: Pair[]; shares: Share[]; pending: Share[] };
+type PairStatus = {
+	pairs: Pair[];
+	shares: Share[];
+	pending: Share[];
+	transfer: TransferStatus;
+};
 
-async function pairCall<T>(
+export async function pairCall<T>(
 	method: string,
 	...args: (string | number | boolean)[]
 ): Promise<T> {
@@ -69,9 +75,11 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 export function DirectoryPairs({
 	status,
 	device,
+	onTransfer,
 }: {
 	status?: PairStatus;
 	device?: DeviceStatus;
+	onTransfer: () => void;
 }) {
 	const [selected, setSelected] = useState("");
 	const [name, setName] = useState("");
@@ -204,6 +212,7 @@ export function DirectoryPairs({
 						run={run}
 						session={active?.id === pair.peerId ? device?.session : undefined}
 						onRemove={() => setSelected("")}
+						onTransfer={onTransfer}
 					/>
 				)}
 			</section>
@@ -247,12 +256,14 @@ function PairDetails({
 	busy,
 	run,
 	onRemove,
+	onTransfer,
 }: {
 	pair: Pair;
 	session?: number;
 	busy: boolean;
 	run: Run;
 	onRemove: () => void;
+	onTransfer: () => void;
 }) {
 	const [name, setName] = useState(pair.name);
 	const [mode, setMode] = useState("quick");
@@ -408,6 +419,16 @@ function PairDetails({
 					initial={results.page}
 					mode={results.mode}
 					invoke={pairCall}
+					direction={
+						pair.localSource
+							? `This device → ${pair.peerName} · ${pair.remote}`
+							: `${pair.peerName} → ${pair.local}`
+					}
+					onSync={async (revision) => {
+						await pairCall("StartTransfer", pair.id, revision);
+						setResults(undefined);
+						onTransfer();
+					}}
 				/>
 			)}
 			<button
