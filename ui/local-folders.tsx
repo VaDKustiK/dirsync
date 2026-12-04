@@ -1,28 +1,24 @@
 import { useState } from "react";
+import {
+	type ComparisonPage,
+	ComparisonPreview,
+} from "./comparison-preview.tsx";
+import { call } from "./local-bridge.ts";
 
 type Side = "source" | "destination";
 const sides = ["source", "destination"] as const;
 const labels = { source: "Source", destination: "Destination" };
-
-type Summary = {
-	files: number;
-	folders: number;
-	skipped: number;
-	entries: { path: string; kind: "folder" | "file"; size: number }[];
-	issues: { id: number; path: string; reason: string }[];
-};
-
-async function call<T>(method: string, ...args: string[]): Promise<T> {
-	const { Call } = await import("@wailsio/runtime");
-	return Call.ByName(`dirsync/src/localfs.Service.${method}`, ...args);
-}
 
 export function LocalFolders() {
 	const [folders, setFolders] = useState<Record<Side, string>>({
 		source: "",
 		destination: "",
 	});
-	const [results, setResults] = useState<Record<Side, Summary>>();
+	const [results, setResults] = useState<{
+		mode: string;
+		page: ComparisonPage;
+	}>();
+	const [mode, setMode] = useState("quick");
 	const [busy, setBusy] = useState<Side | "scan">();
 	const [cancelling, setCancelling] = useState(false);
 	const [error, setError] = useState("");
@@ -51,7 +47,8 @@ export function LocalFolders() {
 		setMessage("");
 		setResults(undefined);
 		try {
-			setResults(await call<Record<Side, Summary>>("ScanFolders"));
+			const page = await call<ComparisonPage>("CompareFolders", mode);
+			setResults({ mode, page });
 		} catch (err) {
 			if (String(err).includes("context canceled"))
 				setMessage("Scan cancelled.");
@@ -78,7 +75,7 @@ export function LocalFolders() {
 			aria-labelledby="local-folders-heading"
 		>
 			<h2 id="local-folders-heading">Local folders</h2>
-			<p>Scan two folders on this computer to preview their contents.</p>
+			<p>Compare two folders on this computer to preview what is missing.</p>
 			<div className="folder-grid">
 				{sides.map((side) => (
 					<section
@@ -98,18 +95,29 @@ export function LocalFolders() {
 						>
 							Choose {side} folder
 						</button>
-						{results && <FolderResult summary={results[side]} />}
 					</section>
 				))}
 			</div>
-			<div className="folder-actions">
+			<div className="folder-actions comparison-controls">
+				<label className="comparison-mode">
+					Comparison mode
+					<select
+						className="action"
+						value={mode}
+						disabled={!!busy}
+						onChange={(event) => setMode(event.target.value)}
+					>
+						<option value="quick">Quick</option>
+						<option value="verified">Verified (SHA-256)</option>
+					</select>
+				</label>
 				<button
 					className="action primary-action"
 					type="button"
 					disabled={!!busy || !folders.source || !folders.destination}
 					onClick={scan}
 				>
-					Scan folders
+					Compare folders
 				</button>
 				{busy === "scan" && (
 					<button
@@ -130,46 +138,13 @@ export function LocalFolders() {
 					: message}
 			</div>
 			{error && <p role="alert">{error}</p>}
+			{results && (
+				<ComparisonPreview
+					key={results.page.revision}
+					initial={results.page}
+					mode={results.mode}
+				/>
+			)}
 		</section>
-	);
-}
-
-function FolderResult({ summary }: { summary: Summary }) {
-	const fileLabel = summary.files === 1 ? "file" : "files";
-	const folderLabel = summary.folders === 1 ? "folder" : "folders";
-	return (
-		<div className="folder-result">
-			<p>
-				{summary.files} {fileLabel}, {summary.folders} {folderLabel},{" "}
-				{summary.skipped} skipped
-			</p>
-			{summary.entries.length > 0 && (
-				<details>
-					<summary>Preview ({summary.entries.length})</summary>
-					<ul>
-						{summary.entries.map((entry) => (
-							<li key={entry.path}>
-								{entry.path}{" "}
-								<span>
-									({entry.kind === "file" ? `${entry.size} bytes` : "folder"})
-								</span>
-							</li>
-						))}
-					</ul>
-				</details>
-			)}
-			{summary.issues.length > 0 && (
-				<details>
-					<summary>Skipped entries ({summary.issues.length} shown)</summary>
-					<ul>
-						{summary.issues.map((issue) => (
-							<li key={issue.id}>
-								{issue.path} <span>({issue.reason})</span>
-							</li>
-						))}
-					</ul>
-				</details>
-			)}
-		</div>
 	);
 }

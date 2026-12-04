@@ -17,6 +17,7 @@ type Entry struct {
 	Kind     string    `json:"kind"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
+	info     fs.FileInfo
 }
 
 type Issue struct {
@@ -113,7 +114,7 @@ func (m *Manifest) visit(ctx context.Context, dir *os.Root, parent, name string,
 		defer child.Close()
 		return m.walk(ctx, child, relative, info, ancestors)
 	case info.Mode().IsRegular():
-		m.Entries = append(m.Entries, Entry{Path: relative, Kind: "file", Size: info.Size(), Modified: info.ModTime()})
+		m.Entries = append(m.Entries, Entry{Path: relative, Kind: "file", Size: info.Size(), Modified: info.ModTime(), info: info})
 	default:
 		m.skip(relative, "Unsupported file type")
 	}
