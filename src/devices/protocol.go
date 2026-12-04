@@ -29,6 +29,10 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	Port    int    `json:"port,omitempty"`
 	Known   bool   `json:"known,omitempty"`
+	Pairs   bool   `json:"pairs,omitempty"`
+	ID      uint64 `json:"id,omitempty"`
+	Size    int    `json:"size,omitempty"`
+	Failed  bool   `json:"failed,omitempty"`
 }
 
 func readMessage(reader *bufio.Reader) (message, error) {
@@ -71,7 +75,7 @@ func exchangeHello(conn *tls.Conn, reader *bufio.Reader, local message, outgoing
 		return Peer{}, false, err
 	}
 	cert := conn.ConnectionState().PeerCertificates[0]
-	return Peer{ID: fingerprint(cert), Name: remote.Name, OS: remote.OS, Version: remote.Version,
+	return Peer{ID: fingerprint(cert), Name: remote.Name, OS: remote.OS, Version: remote.Version, Pairs: remote.Pairs,
 		Address: net.JoinHostPort(host, strconv.Itoa(remote.Port))}, remote.Known, nil
 }
 
@@ -121,39 +125,5 @@ func exchangeApproval(ctx context.Context, conn net.Conn, reader *bufio.Reader, 
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
-	}
-}
-
-func heartbeat(ctx context.Context, conn net.Conn, reader *bufio.Reader, outgoing bool) error {
-	for {
-		if outgoing {
-			timer := time.NewTimer(pingInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
-		if err := conn.SetDeadline(time.Now().Add(peerTimeout)); err != nil {
-			return err
-		}
-		if outgoing {
-			if err := json.NewEncoder(conn).Encode(message{Type: "ping"}); err != nil {
-				return err
-			}
-		}
-		msg, err := readMessage(reader)
-		if err != nil {
-			return err
-		}
-		if outgoing && msg.Type != "pong" || !outgoing && msg.Type != "ping" {
-			return errors.New("unexpected message from the connected device")
-		}
-		if !outgoing {
-			if err := json.NewEncoder(conn).Encode(message{Type: "pong"}); err != nil {
-				return err
-			}
-		}
 	}
 }

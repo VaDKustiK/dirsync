@@ -388,3 +388,38 @@ p {
 		flex-wrap: wrap;
 	}
 }
+.pair-form {
+	align-items: end;
+}
+
+.pair-form label,
+.pair-field {
+	display: grid;
+	gap: 0.4rem;
+}
+
+.pair-form input {
+	min-width: 12rem;
+	padding: 0.55rem 0.7rem;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	background: var(--surface);
+	color: inherit;
+	font: inherit;
+}
+
+.pair-field {
+	margin: 1rem 0;
+	justify-items: start;
+}
+
+.pair-details {
+	display: grid;
+	gap: 0.8rem;
+	border-top: 1px solid var(--border);
+	padding-top: 1rem;
+}
+
+.pair-remove {
+	justify-self: start;
+}

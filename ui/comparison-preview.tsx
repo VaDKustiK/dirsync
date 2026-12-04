@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { call } from "./local-bridge.ts";
 
 const labels = {
@@ -43,9 +43,11 @@ function formatBytes(bytes: number) {
 export function ComparisonPreview({
 	initial,
 	mode,
+	invoke = call,
 }: {
 	initial: ComparisonPage;
 	mode: string;
+	invoke?: typeof call;
 }) {
 	const [results, setResults] = useState(initial);
 	const [filter, setFilter] = useState<Filter>("all");
@@ -54,6 +56,8 @@ export function ComparisonPreview({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
 	const { selection } = results;
+	const heading = useId();
+	const searchID = useId();
 
 	async function load(
 		nextFilter: Filter,
@@ -65,14 +69,14 @@ export function ComparisonPreview({
 		setError("");
 		try {
 			if (selectionChange) {
-				await call(
+				await invoke(
 					"SelectPreviewItems",
 					results.revision,
 					selectionChange.id,
 					selectionChange.selected,
 				);
 			}
-			const next = await call<ComparisonPage>(
+			const next = await invoke<ComparisonPage>(
 				"ComparisonPage",
 				results.revision,
 				nextFilter,
@@ -96,10 +100,10 @@ export function ComparisonPreview({
 	return (
 		<section
 			className="comparison-preview"
-			aria-labelledby="comparison-heading"
+			aria-labelledby={heading}
 			aria-busy={pending}
 		>
-			<h3 id="comparison-heading">
+			<h3 id={heading}>
 				{mode === "verified" ? "Verified comparison" : "Quick comparison"}
 			</h3>
 			<fieldset className="comparison-filters" aria-label="Filter results">
@@ -132,11 +136,11 @@ export function ComparisonPreview({
 					void load(filter, search, 0);
 				}}
 			>
-				<label htmlFor="comparison-search">Search paths</label>
+				<label htmlFor={searchID}>Search paths</label>
 				<div className="folder-actions">
 					<input
 						className="action"
-						id="comparison-search"
+						id={searchID}
 						type="search"
 						value={search}
 						disabled={pending}

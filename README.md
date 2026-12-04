@@ -1,6 +1,6 @@
 # DirSync
 
-DirSync is a desktop utility for copying missing files between two computers. The desktop app currently includes secure device connections, persistent appearance settings and a local comparison preview.
+DirSync is a desktop utility for copying missing files between two computers. The desktop app currently supports secure device connections and read-only previews for local and paired folders.
 
 ## Run locally
 
@@ -36,6 +36,15 @@ go run -tags production . -profile .build-tools/device-b -name "Device B" -liste
 ```
 
 Go online in both windows. Use **Nearby devices** if the loopback adapter supports multicast, or enter the displayed address manually. For a separate test across computers, run the app normally on both machines and connect them to the same LAN. Manual connections remain available when the network blocks multicast.
+
+## Compare folders across devices
+
+1. Connect the devices, open **Directory Pairs**, name a pair and choose its local folder.
+2. Click **Request remote folder**. On the second device, review the request and choose the folder to approve.
+3. On the first device, click **Check approval**, then **Compare paired folders**. Quick compares metadata. Verified also computes SHA-256 digests on each device.
+4. Use **Reverse direction** to swap source and destination, then compare again. Each comparison is a read-only preview.
+
+The remote device can revoke a folder under **Folders you approved**. Removing a saved pair affects the local configuration. The remote owner manages their folder approval independently. A saved approval is scoped to one paired identity and folder. A folder that was replaced must be approved again. Each comparison supports up to 50,000 entries per folder and a 16 MiB remote metadata response.
 
 ## Verify or build
 

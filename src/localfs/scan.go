@@ -27,14 +27,21 @@ type Issue struct {
 }
 
 type Manifest struct {
-	Entries []Entry
-	Issues  []Issue
+	Entries []Entry `json:"entries"`
+	Issues  []Issue `json:"issues"`
+	limit   int
 }
+
+var ErrSnapshotLimit = errors.New("the folder exceeds the comparison entry limit")
 
 // Scan records metadata under an already-approved root. Paths are relative
 // to that root and use slash separators.
 func Scan(ctx context.Context, root *os.Root) (Manifest, error) {
-	var manifest Manifest
+	return scan(ctx, root, 0)
+}
+
+func scan(ctx context.Context, root *os.Root, limit int) (Manifest, error) {
+	manifest := Manifest{limit: limit}
 	if err := manifest.walk(ctx, root, ".", nil, nil); err != nil {
 		return Manifest{}, err
 	}
@@ -75,6 +82,9 @@ func (m *Manifest) walk(ctx context.Context, root *os.Root, relative string, exp
 		for _, child := range children {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if m.limit > 0 && len(m.Entries)+len(m.Issues) >= m.limit {
+				return ErrSnapshotLimit
 			}
 			if err := m.visit(ctx, root, relative, child.Name(), ancestors); err != nil {
 				return err

@@ -7,9 +7,10 @@ type Peer = {
 	version: string;
 	address: string;
 	trusted: boolean;
+	pairs: boolean;
 };
 
-type DeviceStatus = {
+export type DeviceStatus = {
 	online: boolean;
 	name: string;
 	addresses: string[];

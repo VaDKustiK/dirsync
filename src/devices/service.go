@@ -23,6 +23,7 @@ type Peer struct {
 	Version string `json:"version"`
 	Address string `json:"address"`
 	Trusted bool   `json:"trusted"`
+	Pairs   bool   `json:"pairs"`
 }
 
 type Status struct {
@@ -64,17 +65,19 @@ type session struct {
 	phase     string
 	peer      *Peer
 	code      string
+	channel   *peerChannel
 }
 
-// Service owns the listener and at most one connection. Its network protocol
-// carries device information and heartbeats only.
+// Service owns the listener and at most one connection.
 type Service struct {
-	config Config
-	mu     sync.Mutex
-	on     *availability
-	active *session
-	next   uint64
-	closed bool
+	config   Config
+	mu       sync.Mutex
+	on       *availability
+	active   *session
+	next     uint64
+	closed   bool
+	handler  RequestHandler
+	onForget func(string) error
 
 	trusted    map[string]Peer
 	discovered []Peer
@@ -121,7 +124,7 @@ func (s *Service) Start() error {
 	on := &availability{
 		ctx: ctx, cancel: cancel, listener: listener, identity: id,
 		addresses: localAddresses(listener.Addr().(*net.TCPAddr)),
-		hello:     message{Type: "hello", Name: s.config.Name, OS: runtime.GOOS, Version: s.config.Version, Port: port},
+		hello:     message{Type: "hello", Name: s.config.Name, OS: runtime.GOOS, Version: s.config.Version, Port: port, Pairs: s.handler != nil},
 	}
 	s.on, s.trusted = on, trusted
 	s.notice = ""
@@ -338,9 +341,12 @@ func (s *Service) run(on *availability, current *session, raw net.Conn, outgoing
 		}
 		s.trusted = next
 	}
-	current.phase, current.code = "connected", ""
+	channel := newPeerChannel(current.ctx, conn, peer.Pairs && on.hello.Pairs)
+	current.channel, current.phase, current.code = channel, "connected", ""
 	s.mu.Unlock()
-	return heartbeat(current.ctx, conn, reader, outgoing)
+	return channel.run(reader, outgoing, func(ctx context.Context, body []byte) ([]byte, error) {
+		return s.handler(ctx, peer, current.id, body)
+	})
 }
 
 func (s *Service) Respond(sessionID uint64, approve bool) error {
@@ -368,6 +374,11 @@ func (s *Service) Forget(id string) error {
 	defer s.mu.Unlock()
 	if _, exists := s.trusted[id]; !exists {
 		return nil
+	}
+	if s.onForget != nil {
+		if err := s.onForget(id); err != nil {
+			return err
+		}
 	}
 	next := maps.Clone(s.trusted)
 	delete(next, id)

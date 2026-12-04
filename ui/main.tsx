@@ -1,6 +1,7 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Devices, useDeviceStatus } from "./devices.tsx";
+import { DirectoryPairs, usePairStatus } from "./directory-pairs.tsx";
 import { LocalFolders } from "./local-folders.tsx";
 import { readTheme, saveTheme, themes } from "./theme.ts";
 import "./style.css";
@@ -18,9 +19,8 @@ type Section = keyof typeof sections;
 function App() {
 	const [section, setSection] = useState<Section>("Overview");
 	const [theme, setTheme] = useState(() => readTheme(window.localStorage));
-	const deviceStatus = useDeviceStatus(
-		section === "Overview" || section === "Devices",
-	);
+	const deviceStatus = useDeviceStatus(true);
+	const pairStatus = usePairStatus();
 	const emptyState = sections[section];
 
 	function selectTheme(value: typeof theme) {
@@ -52,7 +52,17 @@ function App() {
 			</aside>
 			<main aria-labelledby="page-heading">
 				<h1 id="page-heading">{section}</h1>
+				{section !== "Directory Pairs" && !!pairStatus?.pending.length && (
+					<button
+						className="action primary-action"
+						type="button"
+						onClick={() => setSection("Directory Pairs")}
+					>
+						Review folder requests ({pairStatus.pending.length})
+					</button>
+				)}
 				<div hidden={section !== "Directory Pairs"}>
+					<DirectoryPairs status={pairStatus} device={deviceStatus} />
 					<LocalFolders />
 				</div>
 				{section === "Overview" && (

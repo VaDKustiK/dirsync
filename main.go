@@ -15,6 +15,7 @@ import (
 
 	"dirsync/src/devices"
 	"dirsync/src/localfs"
+	"dirsync/src/pairs"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -70,19 +71,30 @@ func main() {
 		log.Fatal(err)
 	}
 
-	folders := localfs.NewService(func(side string) (string, error) {
+	pickFolder := func(title string) (string, error) {
 		return application.Get().Dialog.OpenFile().
-			SetTitle("Choose " + side + " folder").
+			SetTitle(title).
 			CanChooseDirectories(true).
 			CanChooseFiles(false).
 			CanCreateDirectories(false).
 			PromptForSingleSelection()
+	}
+	folders := localfs.NewService(func(side string) (string, error) {
+		return pickFolder("Choose " + side + " folder")
 	})
+	pairService, err := pairs.NewService(configDir, deviceService, pickFolder)
+	if err != nil {
+		log.Fatal(err)
+	}
 	app := application.New(application.Options{
-		Name:           name,
-		Description:    "Desktop utility for copying missing files between devices",
-		Icon:           icon,
-		Services:       []application.Service{application.NewService(folders), application.NewService(deviceService)},
+		Name:        name,
+		Description: "Desktop utility for copying missing files between devices",
+		Icon:        icon,
+		Services: []application.Service{
+			application.NewService(folders),
+			application.NewService(deviceService),
+			application.NewService(pairService),
+		},
 		Windows:        windows,
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: instanceID},
 		Assets: application.AssetOptions{
