@@ -423,3 +423,22 @@ p {
 .pair-remove {
 	justify-self: start;
 }
+
+.skip-link {
+	position: fixed;
+	inset: 0 auto auto 0;
+	z-index: 2;
+	padding: 0.5rem 0.8rem;
+	background: var(--surface);
+	color: var(--text);
+	transform: translateY(-150%);
+}
+
+.skip-link:focus-visible {
+	transform: translateY(0);
+}
+
+.diagnostic-report {
+	width: min(100%, 42rem);
+	box-sizing: border-box;
+}

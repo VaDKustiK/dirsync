@@ -57,14 +57,15 @@ type share struct {
 }
 
 type settings struct {
-	Pairs  map[string]savedPair `json:"pairs"`
-	Shares map[string]share     `json:"shares"`
+	Pairs   map[string]savedPair `json:"pairs"`
+	Shares  map[string]share     `json:"shares"`
+	History []TransferRecord     `json:"history,omitempty"`
 }
 
 func readSettings(dir string) (settings, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "directory-pairs.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return settings{make(map[string]savedPair), make(map[string]share)}, nil
+		return settings{Pairs: make(map[string]savedPair), Shares: make(map[string]share)}, nil
 	}
 	if err != nil {
 		return settings{}, err

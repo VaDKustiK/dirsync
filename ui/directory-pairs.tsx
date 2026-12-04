@@ -4,7 +4,7 @@ import {
 	ComparisonPreview,
 } from "./comparison-preview.tsx";
 import type { DeviceStatus } from "./devices.tsx";
-import type { TransferStatus } from "./transfers.tsx";
+import type { TransferRecord, TransferStatus } from "./transfers.tsx";
 
 type Pair = {
 	id: string;
@@ -42,6 +42,7 @@ type PairStatus = {
 	shares: Share[];
 	pending: Share[];
 	transfer: TransferStatus;
+	history?: TransferRecord[];
 };
 
 export async function pairCall<T>(
@@ -89,10 +90,12 @@ export function DirectoryPairs({
 	status,
 	device,
 	onTransfer,
+	confirmSync,
 }: {
 	status?: PairStatus;
 	device?: DeviceStatus;
 	onTransfer: () => void;
+	confirmSync: boolean;
 }) {
 	const [selected, setSelected] = useState("");
 	const [name, setName] = useState("");
@@ -226,6 +229,7 @@ export function DirectoryPairs({
 						session={active?.id === pair.peerId ? device?.session : undefined}
 						onRemove={() => setSelected("")}
 						onTransfer={onTransfer}
+						confirmSync={confirmSync}
 					/>
 				)}
 			</section>
@@ -295,6 +299,7 @@ function PairDetails({
 	run,
 	onRemove,
 	onTransfer,
+	confirmSync,
 }: {
 	pair: Pair;
 	session?: number;
@@ -302,6 +307,7 @@ function PairDetails({
 	run: Run;
 	onRemove: () => void;
 	onTransfer: () => void;
+	confirmSync: boolean;
 }) {
 	const [name, setName] = useState(pair.name);
 	const [mode, setMode] = useState("quick");
@@ -503,6 +509,7 @@ function PairDetails({
 					initial={results.page}
 					mode={results.mode}
 					invoke={pairCall}
+					confirmSync={confirmSync}
 					direction={
 						pair.localSource
 							? `This device → ${pair.peerName} · ${pair.remote}`

@@ -65,6 +65,13 @@ func (s *Service) comparePair(ctx context.Context, pair savedPair, peerOS, mode 
 	var source localfs.Snapshot
 	verified := mode == "verified"
 	request := folderRequest{Op: "scan", Pair: pair.ID, Verified: verified}
+	if s.devices.Status().SameHost {
+		scope, err := pair.Local.Scope()
+		if err != nil {
+			return nil, source, folderResponse{}, err
+		}
+		request.Scope = scope
+	}
 	if automatic {
 		request.Automatic, request.Revision, request.Push = pair.Automatic.Token, pair.RemoteRevision, pair.LocalSource
 	}

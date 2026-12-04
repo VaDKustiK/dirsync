@@ -47,6 +47,7 @@ type transferRequest struct {
 	Failed    int                    `json:"failed,omitempty"`
 	Automatic string                 `json:"automatic,omitempty"`
 	Setup     bool                   `json:"setup,omitempty"`
+	Scope     []string               `json:"scope,omitempty"`
 }
 
 type transferReply struct {
@@ -89,20 +90,22 @@ func (s *Service) handleTransfer(ctx context.Context, peer devices.Peer, session
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil || !validPairID(request.Run) || decoder.Decode(new(any)) != io.EOF ||
-		len(request.Data) > transferChunk || (request.Op != "offer" && len(request.Items) != 0) {
+		len(request.Data) > transferChunk || (request.Op != "offer" && (len(request.Items) != 0 ||
+		len(request.Scope) != 0 || len(data) > 512<<10)) {
 		return nil, errors.New("invalid transfer request")
 	}
 	connection, connected := devices.ConnectionContext(s.devices, session)
 	if !connected {
 		return nil, errors.New("the connection ended")
 	}
+	device := s.devices.Status()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || ctx.Err() != nil || connection.Err() != nil {
 		return nil, context.Canceled
 	}
 	if request.Op == "offer" {
-		if err := s.offerTransfer(connection, peer, session, request); err != nil {
+		if err := s.offerTransfer(connection, peer, session, request, device.Session == session && device.SameHost); err != nil {
 			if errors.Is(err, errAutomaticApproval) {
 				return json.Marshal(transferReply{Phase: "approval-needed"})
 			}
@@ -152,7 +155,7 @@ func (s *Service) handleTransfer(ctx context.Context, peer devices.Peer, session
 	return json.Marshal(result)
 }
 
-func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session uint64, offer transferRequest) error {
+func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session uint64, offer transferRequest, sameHost bool) error {
 	if s.incoming != nil || s.outgoing != nil || s.scan != nil {
 		return errors.New("the other device is busy")
 	}
@@ -169,6 +172,11 @@ func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session 
 	}
 	if offer.Automatic != "" && !offer.Setup && !allowed.acceptsAutomatic(offer.Automatic, offer.Push) {
 		return errAutomaticApproval
+	}
+	if sameHost {
+		if err := allowed.Folder.CheckOverlap(offer.Scope); err != nil {
+			return err
+		}
 	}
 	var size int64
 	if len(offer.Items) != 0 || !offer.Setup {
@@ -274,7 +282,7 @@ func (s *Service) receiveTransferStep(ctx context.Context, run *remoteTransfer, 
 		}
 		var err error
 		if run.offer.Push {
-			run.stage, err = run.folder.Stage(item)
+			run.stage, err = s.stage(run.folder, item)
 		} else {
 			run.read, err = run.folder.OpenSource(item)
 		}
@@ -350,4 +358,5 @@ func (s *Service) endRemote(phase, message string) {
 	s.incoming = nil
 	s.transfer.Phase, s.transfer.Message = phase, message
 	s.transfer.Current = ""
+	s.rememberTransfer()
 }

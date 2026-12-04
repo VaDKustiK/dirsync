@@ -14,13 +14,14 @@ import (
 )
 
 type folderRequest struct {
-	Op        string `json:"op"`
-	Pair      string `json:"pair"`
-	Name      string `json:"name,omitempty"`
-	Verified  bool   `json:"verified,omitempty"`
-	Automatic string `json:"automatic,omitempty"`
-	Revision  string `json:"revision,omitempty"`
-	Push      bool   `json:"push,omitempty"`
+	Op        string   `json:"op"`
+	Pair      string   `json:"pair"`
+	Name      string   `json:"name,omitempty"`
+	Verified  bool     `json:"verified,omitempty"`
+	Automatic string   `json:"automatic,omitempty"`
+	Revision  string   `json:"revision,omitempty"`
+	Push      bool     `json:"push,omitempty"`
+	Scope     []string `json:"scope,omitempty"`
 }
 
 type folderResponse struct {
@@ -120,7 +121,7 @@ func (s *Service) handle(ctx context.Context, peer devices.Peer, session uint64,
 	if envelope.Transfer != "" {
 		return s.handleTransfer(ctx, peer, session, data)
 	}
-	if len(data) > 1024 {
+	if len(data) > 8<<10 {
 		return nil, errors.New("invalid directory pair request")
 	}
 	var request folderRequest
@@ -131,7 +132,8 @@ func (s *Service) handle(ctx context.Context, peer devices.Peer, session uint64,
 	}
 	key := keyFor(peer.ID, request.Pair)
 	if request.Op == "scan" {
-		return s.snapshot(ctx, key, request)
+		device := s.devices.Status()
+		return s.snapshot(ctx, key, request, device.Session == session && device.SameHost)
 	}
 	if request.Op == "automatic-revoke" {
 		s.mu.Lock()
@@ -192,7 +194,7 @@ func (a share) response() folderResponse {
 	return folderResponse{State: "approved", Folder: filepath.Base(a.Folder.Path), Revision: a.Revision}
 }
 
-func (s *Service) snapshot(ctx context.Context, key string, request folderRequest) ([]byte, error) {
+func (s *Service) snapshot(ctx context.Context, key string, request folderRequest, sameHost bool) ([]byte, error) {
 	s.mu.Lock()
 	approval, approved := s.config.Shares[key]
 	if s.closed || ctx.Err() != nil {
@@ -222,6 +224,11 @@ func (s *Service) snapshot(ctx context.Context, key string, request folderReques
 		s.mu.Unlock()
 	}()
 
+	if sameHost && len(request.Scope) != 0 {
+		if err := approval.Folder.CheckOverlap(request.Scope); err != nil {
+			return nil, err
+		}
+	}
 	snapshot, err := approval.Folder.Snapshot(scanCtx, request.Verified)
 	if err != nil {
 		if scanCtx.Err() != nil {

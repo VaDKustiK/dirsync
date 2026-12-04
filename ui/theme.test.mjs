@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readTheme, saveTheme } from "./theme.ts";
+import {
+	readConfirmSync,
+	readTheme,
+	saveConfirmSync,
+	saveTheme,
+} from "./theme.ts";
 
 function memoryStorage() {
 	const values = new Map();
@@ -23,4 +28,15 @@ test("appearance choice survives loading settings again", () => {
 		saveTheme(storage, theme);
 		assert.equal(readTheme(storage), theme);
 	}
+});
+
+test("manual confirmation is off by default and persists independently of appearance", () => {
+	const storage = memoryStorage();
+	assert.equal(readConfirmSync(storage), false);
+	saveConfirmSync(storage, true);
+	saveTheme(storage, "light");
+	assert.equal(readConfirmSync(storage), true);
+	saveConfirmSync(storage, false);
+	assert.equal(readConfirmSync(storage), false);
+	assert.equal(readTheme(storage), "light");
 });

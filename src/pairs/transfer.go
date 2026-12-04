@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"dirsync/src/devices"
@@ -18,6 +19,18 @@ type transferRun struct {
 }
 
 var errTransferDeclined = errors.New("the other device declined this transfer")
+
+func (s *Service) stage(folder localfs.ApprovedFolder, item localfs.TransferItem) (*localfs.StagedFile, error) {
+	staged, err := folder.Stage(item)
+	if err != nil {
+		return nil, err
+	}
+	if err := staged.Track(filepath.Join(s.dir, "staging")); err != nil {
+		staged.Close()
+		return nil, err
+	}
+	return staged, nil
+}
 
 // StartTransfer consumes the current comparison and freezes the backend
 // selection. A second run requires a fresh comparison and an explicit click.
@@ -95,6 +108,13 @@ func (s *Service) exchangeTransfer(ctx context.Context, run *transferRun, reques
 		return result, err
 	}
 	request.Run = run.offer.Run
+	if request.Op == "offer" && s.devices.Status().SameHost {
+		scope, err := run.pair.Local.Scope()
+		if err != nil {
+			return result, err
+		}
+		request.Scope = scope
+	}
 	if request.Op != "offer" && run.offer.Automatic != "" {
 		request.Automatic, request.Pair, request.Revision, request.Push =
 			run.offer.Automatic, run.offer.Pair, run.offer.Revision, run.offer.Push
@@ -143,6 +163,7 @@ func (s *Service) runTransfer(ctx context.Context, run *transferRun, size int64)
 		s.mu.Lock()
 		s.outgoing = nil
 		s.transfer.Phase, s.transfer.Message, s.transfer.Current = phase, message, ""
+		s.rememberTransfer()
 		if run.offer.Automatic != "" {
 			s.finishAutomatic(run, approvalLost, phase, message)
 		}
@@ -282,7 +303,7 @@ func (s *Service) transferItem(ctx context.Context, run *transferRun, index int,
 	}
 	if !push {
 		var err error
-		staged, err = local.Stage(item)
+		staged, err = s.stage(local, item)
 		if err != nil {
 			return err
 		}

@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 
 	"dirsync/src/devices"
 	"dirsync/src/localfs"
 	"dirsync/src/pairs"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed ui/dist
@@ -86,6 +88,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var window *application.WebviewWindow
+	var confirmClose func(func()) bool
 	app := application.New(application.Options{
 		Name:        name,
 		Description: "Desktop utility for copying missing files between devices",
@@ -95,7 +99,10 @@ func main() {
 			application.NewService(deviceService),
 			application.NewService(pairService),
 		},
-		Windows:        windows,
+		Windows: windows,
+		ShouldQuit: func() bool {
+			return confirmClose == nil || confirmClose(func() { application.Get().Quit() })
+		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: instanceID},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -111,7 +118,11 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	if err := localfs.RecoverStaging(filepath.Join(configDir, "staging")); err != nil {
+		log.Print("Transfer recovery: ", err)
+	}
+
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            name,
 		Width:            980,
@@ -120,6 +131,34 @@ func main() {
 		MinHeight:        440,
 		URL:              "/",
 		BackgroundColour: application.NewRGB(17, 19, 24),
+	})
+	var quitting, asking atomic.Bool
+	confirmClose = func(continueClose func()) bool {
+		if quitting.Load() || !pairService.HasActiveTransfer() {
+			return true
+		}
+		if asking.CompareAndSwap(false, true) {
+			go func() {
+				defer asking.Store(false)
+				dialog := app.Dialog.Question().SetTitle("Close DirSync?")
+				if runtime.GOOS != "darwin" {
+					dialog.AttachToWindow(window)
+				}
+				dialog.Message = "A sync is active. Closing DirSync stops the transfer. Completed files stay in the destination."
+				dialog.AddButton("No").SetAsDefault().SetAsCancel()
+				dialog.AddButton("Yes").OnClick(func() {
+					quitting.Store(true)
+					go continueClose()
+				})
+				dialog.Show()
+			}()
+		}
+		return false
+	}
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !confirmClose(func() { window.Close() }) {
+			event.Cancel()
+		}
 	})
 
 	if err := app.Run(); err != nil {

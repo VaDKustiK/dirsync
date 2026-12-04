@@ -32,10 +32,11 @@ type ShareView struct {
 }
 
 type View struct {
-	Pairs    []PairView   `json:"pairs"`
-	Shares   []ShareView  `json:"shares"`
-	Pending  []ShareView  `json:"pending"`
-	Transfer TransferView `json:"transfer"`
+	Pairs    []PairView       `json:"pairs"`
+	Shares   []ShareView      `json:"shares"`
+	Pending  []ShareView      `json:"pending"`
+	Transfer TransferView     `json:"transfer"`
+	History  []TransferRecord `json:"history,omitempty"`
 }
 
 type pendingShare struct {
@@ -92,6 +93,7 @@ func (s *Service) Status() View {
 	defer s.mu.Unlock()
 	view := View{Pairs: []PairView{}, Shares: []ShareView{}, Pending: []ShareView{}}
 	view.Transfer = s.transfer
+	view.History = slices.Clone(s.config.History)
 	for _, pair := range s.config.Pairs {
 		view.Pairs = append(view.Pairs, PairView{pair.Pair, pair.Local.Path, s.automaticView(pair, device)})
 	}
@@ -236,7 +238,7 @@ func (s *Service) choose(title string) (localfs.ApprovedFolder, error) {
 }
 
 func (s *Service) copySettings() settings {
-	return settings{maps.Clone(s.config.Pairs), maps.Clone(s.config.Shares)}
+	return settings{Pairs: maps.Clone(s.config.Pairs), Shares: maps.Clone(s.config.Shares), History: s.config.History}
 }
 
 func (s *Service) save(next settings) error {

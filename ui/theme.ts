@@ -2,6 +2,7 @@ type Theme = "dark" | "light" | "system";
 type ThemeStorage = Pick<Storage, "getItem" | "setItem">;
 
 const themeKey = "dirsync.theme";
+const confirmSyncKey = "dirsync.confirmManualSync";
 
 export const themes: { value: Theme; label: string }[] = [
 	{ value: "dark", label: "Dark" },
@@ -16,4 +17,12 @@ export function readTheme(storage: ThemeStorage): Theme {
 
 export function saveTheme(storage: ThemeStorage, theme: Theme) {
 	storage.setItem(themeKey, theme);
+}
+
+export function readConfirmSync(storage: ThemeStorage) {
+	return storage.getItem(confirmSyncKey) === "true";
+}
+
+export function saveConfirmSync(storage: ThemeStorage, enabled: boolean) {
+	storage.setItem(confirmSyncKey, String(enabled));
 }

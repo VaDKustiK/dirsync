@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { call } from "./local-bridge.ts";
 
 const labels = {
@@ -46,6 +46,7 @@ export function ComparisonPreview({
 	invoke = call,
 	onSync,
 	onAutomatic,
+	confirmSync = false,
 	direction,
 }: {
 	initial: ComparisonPage;
@@ -53,6 +54,7 @@ export function ComparisonPreview({
 	invoke?: typeof call;
 	onSync?: (revision: number) => Promise<void>;
 	onAutomatic?: (revision: number) => Promise<void>;
+	confirmSync?: boolean;
 	direction?: string;
 }) {
 	const [results, setResults] = useState(initial);
@@ -61,6 +63,9 @@ export function ComparisonPreview({
 	const [search, setSearch] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
+	const [confirming, setConfirming] = useState(false);
+	const confirmButton = useRef<HTMLButtonElement>(null);
+	const syncButton = useRef<HTMLButtonElement>(null);
 	const { selection } = results;
 	const heading = useId();
 	const searchID = useId();
@@ -191,15 +196,46 @@ export function ComparisonPreview({
 			{(onSync || onAutomatic) && (
 				<div className="folder-actions">
 					<span>{direction}</span>
-					{onSync && (
+					{onSync && !confirming && (
 						<button
+							ref={syncButton}
 							className="action primary-action"
 							type="button"
 							disabled={pending || !(selection.files || selection.folders)}
-							onClick={() => start(onSync)}
+							onClick={() => {
+								if (confirmSync) {
+									setConfirming(true);
+									requestAnimationFrame(() => confirmButton.current?.focus());
+								} else start(onSync);
+							}}
 						>
 							Sync
 						</button>
+					)}
+					{onSync && confirming && (
+						<>
+							<span>Send the selected entries?</span>
+							<button
+								ref={confirmButton}
+								className="action primary-action"
+								type="button"
+								disabled={pending || !(selection.files || selection.folders)}
+								onClick={() => start(onSync)}
+							>
+								Confirm Manual Sync
+							</button>
+							<button
+								className="action"
+								type="button"
+								disabled={pending}
+								onClick={() => {
+									setConfirming(false);
+									requestAnimationFrame(() => syncButton.current?.focus());
+								}}
+							>
+								Keep reviewing
+							</button>
+						</>
 					)}
 					{onAutomatic && (
 						<button

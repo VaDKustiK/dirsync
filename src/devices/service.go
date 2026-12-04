@@ -38,6 +38,7 @@ type Status struct {
 	Code       string   `json:"code,omitempty"`
 	Message    string   `json:"message,omitempty"`
 	Discovery  string   `json:"discovery,omitempty"`
+	SameHost   bool     `json:"-"`
 }
 
 type Config struct {
@@ -66,6 +67,7 @@ type session struct {
 	peer      *Peer
 	code      string
 	channel   *peerChannel
+	sameHost  bool
 }
 
 // Service owns the listener and at most one connection.
@@ -186,6 +188,7 @@ func (s *Service) Status() Status {
 	slices.SortFunc(view.Trusted, func(a, b Peer) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 	if current := s.active; current != nil {
 		view.Phase, view.Session, view.Code = current.phase, current.id, current.code
+		view.SameHost = current.sameHost
 		if current.peer != nil {
 			peer := *current.peer
 			_, peer.Trusted = s.trusted[peer.ID]
@@ -343,10 +346,28 @@ func (s *Service) run(on *availability, current *session, raw net.Conn, outgoing
 	}
 	channel := newPeerChannel(current.ctx, conn, peer.Pairs && on.hello.Pairs)
 	current.channel, current.phase, current.code = channel, "connected", ""
+	current.sameHost = isLocalAddress(raw.RemoteAddr())
 	s.mu.Unlock()
 	return channel.run(reader, outgoing, func(ctx context.Context, body []byte) ([]byte, error) {
 		return s.handler(ctx, peer, current.id, body)
 	})
+}
+
+func isLocalAddress(address net.Addr) bool {
+	tcp, ok := address.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	if tcp.IP.IsLoopback() {
+		return true
+	}
+	interfaces, _ := net.InterfaceAddrs()
+	for _, candidate := range interfaces {
+		if network, ok := candidate.(*net.IPNet); ok && network.IP.Equal(tcp.IP) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) Respond(sessionID uint64, approve bool) error {

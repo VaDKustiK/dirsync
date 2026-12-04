@@ -51,8 +51,13 @@ func (p *Preview) transferItems(source Snapshot, all bool) []TransferItem {
 func (i TransferItem) Validate(target string) error {
 	if i.Size < 0 || i.Path == "." || !fs.ValidPath(i.Path) ||
 		(i.Kind != "file" && (i.Kind != "folder" || i.Size != 0)) ||
-		incompatiblePath(i.Path, target) != "" {
+		incompatiblePath(i.Path, target) != "" || strings.ContainsFunc(i.Path, func(r rune) bool { return r == 0 }) {
 		return errors.New("invalid transfer entry")
+	}
+	for _, part := range strings.Split(i.Path, "/") {
+		if isStageName(part) {
+			return errors.New("a transfer cannot use a DirSync staging name")
+		}
 	}
 	if i.Digest != "" {
 		if decoded, err := hex.DecodeString(i.Digest); err != nil || len(decoded) != sha256.Size {
@@ -194,6 +199,7 @@ type StagedFile struct {
 	name, temp string
 	written    int64
 	hash       hash.Hash
+	record     string
 }
 
 func (f ApprovedFolder) Stage(item TransferItem) (*StagedFile, error) {
@@ -266,8 +272,14 @@ func (s *StagedFile) Commit(ctx context.Context, checksum string) error {
 
 func (s *StagedFile) Close() {
 	s.file.Close()
-	if current, err := s.parent.Lstat(s.temp); err == nil && os.SameFile(s.info, current) {
-		s.parent.Remove(s.temp)
+	current, err := s.parent.Lstat(s.temp)
+	if err == nil && os.SameFile(s.info, current) {
+		err = s.parent.Remove(s.temp)
+	} else if err == nil {
+		err = errors.New("the staging entry changed")
+	}
+	if s.record != "" && (err == nil || errors.Is(err, fs.ErrNotExist)) {
+		os.Remove(s.record)
 	}
 	s.parent.Close()
 }

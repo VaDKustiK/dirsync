@@ -52,7 +52,9 @@ The remote device can revoke a folder under **Folders you approved**. Removing a
 2. Review the direction and selected size, then click **Sync**. On the other device, open **Review sync request** to review and approve the selection.
 3. Follow progress in **Transfers**. Use **Cancel sync** on either device to stop the run. To retry, compare again and select the entries still missing.
 
-DirSync streams one file at a time, verifies its SHA-256 checksum, and publishes it only if the destination name is still free. It preserves file modification times where the filesystem supports it. Completed files stay in place after cancellation. A filesystem must support hard links within the destination folder for atomic publication. An abrupt process or power loss can leave a uniquely named `.dirsync-*.partial` staging file.
+DirSync streams one file at a time, verifies its SHA-256 checksum, and publishes it only if the destination name is still free. It preserves file modification times where the filesystem supports it. Completed files stay in place after cancellation. A filesystem must support hard links within the destination folder for atomic publication.
+
+After an interruption, DirSync checks its staging records on startup. It removes a recorded partial file only when the approved folder and staging file identities still match. If a destination is unavailable, recovery can retry on a later startup. DirSync skips its staging entries during scans. When using two instances on one computer, choose separate folders that do not contain each other.
 
 ## Enable Automatic Sync
 
@@ -61,6 +63,10 @@ DirSync streams one file at a time, verifies its SHA-256 checksum, and publishes
 3. In **Directory Pairs**, pause or resume scheduled checks, or choose **Switch to Manual Sync**. The folder owner can use **Revoke Automatic Sync** under **Folders you approved**. Changing the folders or direction requires fresh approval.
 
 Cancelling a run from the initiating device pauses its schedule. Cancelling from the folder owner’s device revokes the saved Automatic Sync approval. Manual folder comparisons remain available after revoking only Automatic Sync.
+
+## Settings and transfer history
+
+Settings includes an optional confirmation before Manual Sync and a diagnostic summary that omits device names, filenames and folder paths. The Transfers page keeps the latest 20 local results. You can clear those summaries in Settings. DirSync asks before closing a window with an active transfer.
 
 ## Verify or build
 

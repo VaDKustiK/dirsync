@@ -101,6 +101,10 @@ func (m *Manifest) walk(ctx context.Context, root *os.Root, relative string, exp
 
 func (m *Manifest) visit(ctx context.Context, dir *os.Root, parent, name string, ancestors []fs.FileInfo) error {
 	relative := path.Join(parent, name)
+	if isStageName(name) {
+		m.skip(relative, "DirSync staging entry")
+		return nil
+	}
 	if !utf8.ValidString(name) {
 		m.skip(relative, "Name is not valid UTF-8")
 		return nil

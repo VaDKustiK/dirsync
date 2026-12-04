@@ -35,16 +35,60 @@ const labels = {
 
 type Item = { path: string; kind: string; size: number };
 
-export function Transfers({ status }: { status?: TransferStatus }) {
-	if (!status?.id || !status.phase) {
-		return (
-			<section className="panel empty-state">
-				<h2>No transfers</h2>
-				<p>Start a sync from a directory pair’s comparison.</p>
-			</section>
-		);
-	}
-	return <Transfer key={status.id} id={status.id} status={status} />;
+export type TransferRecord = {
+	id: string;
+	ended: string;
+	outcome: "finished" | "cancelled" | "declined" | "interrupted";
+	automatic: boolean;
+	completed: number;
+	failed: number;
+};
+
+export function Transfers({
+	status,
+	history,
+}: {
+	status?: TransferStatus;
+	history?: TransferRecord[];
+}) {
+	return (
+		<>
+			{status?.id && status.phase ? (
+				<Transfer key={status.id} id={status.id} status={status} />
+			) : (
+				!history?.length && (
+					<section className="panel empty-state">
+						<h2>No transfers</h2>
+						<p>Start a sync from a directory pair’s comparison.</p>
+					</section>
+				)
+			)}
+			{!!history?.length && (
+				<section
+					className="panel device-panel"
+					aria-labelledby="transfer-history"
+				>
+					<h2 id="transfer-history">Recent transfers</h2>
+					<ul className="device-list">
+						{history.map((item) => (
+							<li key={item.id}>
+								<div className="device-copy">
+									<strong>
+										{item.automatic ? "Automatic" : "Manual"} ·{" "}
+										{labels[item.outcome]}
+									</strong>
+									<small>
+										{new Date(item.ended).toLocaleString()} · {item.completed}{" "}
+										completed · {item.failed} failed
+									</small>
+								</div>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
+		</>
+	);
 }
 
 function Transfer({ id, status }: { id: string; status: TransferStatus }) {

@@ -1,9 +1,15 @@
-import { StrictMode, useState } from "react";
+import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Devices, useDeviceStatus } from "./devices.tsx";
 import { DirectoryPairs, usePairStatus } from "./directory-pairs.tsx";
 import { LocalFolders } from "./local-folders.tsx";
-import { readTheme, saveTheme, themes } from "./theme.ts";
+import { Settings } from "./settings.tsx";
+import {
+	readConfirmSync,
+	readTheme,
+	saveConfirmSync,
+	saveTheme,
+} from "./theme.ts";
 import { Transfers } from "./transfers.tsx";
 import "./style.css";
 
@@ -20,6 +26,10 @@ type Section = keyof typeof sections;
 function App() {
 	const [section, setSection] = useState<Section>("Overview");
 	const [theme, setTheme] = useState(() => readTheme(window.localStorage));
+	const [confirmSync, setConfirmSync] = useState(() =>
+		readConfirmSync(window.localStorage),
+	);
+	const heading = useRef<HTMLHeadingElement>(null);
 	const deviceStatus = useDeviceStatus(true);
 	const pairStatus = usePairStatus();
 
@@ -28,8 +38,16 @@ function App() {
 		setTheme(value);
 	}
 
+	function navigate(next: Section) {
+		setSection(next);
+		requestAnimationFrame(() => heading.current?.focus());
+	}
+
 	return (
 		<div className="app" data-theme={theme}>
+			<a className="skip-link" href="#page-heading">
+				Skip to content
+			</a>
 			<aside className="sidebar">
 				<div className="brand">
 					<span className="brand-mark" aria-hidden="true">
@@ -42,7 +60,7 @@ function App() {
 						<button
 							aria-current={section === item ? "page" : undefined}
 							key={item}
-							onClick={() => setSection(item)}
+							onClick={() => navigate(item)}
 							type="button"
 						>
 							{item}
@@ -51,13 +69,15 @@ function App() {
 				</nav>
 			</aside>
 			<main aria-labelledby="page-heading">
-				<h1 id="page-heading">{section}</h1>
+				<h1 id="page-heading" ref={heading} tabIndex={-1}>
+					{section}
+				</h1>
 				{section !== "Transfers" &&
 					pairStatus?.transfer?.phase === "approval" && (
 						<button
 							className="action primary-action"
 							type="button"
-							onClick={() => setSection("Transfers")}
+							onClick={() => navigate("Transfers")}
 						>
 							Review sync request
 						</button>
@@ -66,7 +86,7 @@ function App() {
 					<button
 						className="action primary-action"
 						type="button"
-						onClick={() => setSection("Directory Pairs")}
+						onClick={() => navigate("Directory Pairs")}
 					>
 						Review folder requests ({pairStatus.pending.length})
 					</button>
@@ -75,7 +95,8 @@ function App() {
 					<DirectoryPairs
 						status={pairStatus}
 						device={deviceStatus}
-						onTransfer={() => setSection("Transfers")}
+						onTransfer={() => navigate("Transfers")}
+						confirmSync={confirmSync}
 					/>
 					<LocalFolders />
 				</div>
@@ -90,25 +111,23 @@ function App() {
 					</section>
 				)}
 				{section === "Devices" && <Devices status={deviceStatus} />}
-				{section === "Transfers" && <Transfers status={pairStatus?.transfer} />}
+				{section === "Transfers" && (
+					<Transfers
+						status={pairStatus?.transfer}
+						history={pairStatus?.history}
+					/>
+				)}
 				{section === "Settings" && (
-					<fieldset className="panel">
-						<legend>Appearance</legend>
-						<div className="theme-options">
-							{themes.map(({ value, label }) => (
-								<label className="theme-option" key={value}>
-									<input
-										checked={theme === value}
-										name="theme"
-										onChange={() => selectTheme(value)}
-										type="radio"
-										value={value}
-									/>
-									{label}
-								</label>
-							))}
-						</div>
-					</fieldset>
+					<Settings
+						theme={theme}
+						selectTheme={selectTheme}
+						confirmSync={confirmSync}
+						setConfirmSync={(value) => {
+							saveConfirmSync(window.localStorage, value);
+							setConfirmSync(value);
+						}}
+						historyCount={pairStatus?.history?.length ?? 0}
+					/>
 				)}
 			</main>
 		</div>

@@ -46,7 +46,18 @@ var foldPath = cases.Fold()
 func pathKey(name string) string {
 	// Keep the exact names for display and file operations. The folded key
 	// discovers aliases without accepting one spelling in place of another.
-	return norm.NFC.String(foldPath.String(norm.NFC.String(name)))
+	uppercase := false
+	for i := range len(name) {
+		char := name[i]
+		if char >= 0x80 {
+			return norm.NFC.String(foldPath.String(norm.NFC.String(name)))
+		}
+		uppercase = uppercase || char >= 'A' && char <= 'Z'
+	}
+	if uppercase {
+		return strings.ToLower(name)
+	}
+	return name
 }
 
 func indexManifest(ctx context.Context, m Manifest) (manifestIndex, error) {
