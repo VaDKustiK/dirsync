@@ -1,6 +1,6 @@
 # DirSync
 
-DirSync is a desktop utility for copying missing files between two computers. The desktop app currently includes persistent appearance settings and a local folder preview.
+DirSync is a desktop utility for copying missing files between two computers. The desktop app currently includes secure device connections, persistent appearance settings and a local comparison preview.
 
 ## Run locally
 
@@ -23,6 +23,19 @@ Open **Settings**, choose **Light**, close the window and launch again to check 
 In **Directory Pairs**, choose a local source and destination with the native pickers. Use **Quick** to compare paths and sizes, or **Verified** to check same-size files with SHA-256. Click **Compare folders** to review the results. You can cancel the comparison while it runs.
 
 Filter or search the paginated preview, then select missing files individually, by folder, or all at once. The preview shows the selected file and folder counts and total bytes. Names that differ only by case or Unicode normalization are treated as conflicts for portability. Folder approvals last for the current app session, and each comparison starts with a fresh selection. The preview is read-only.
+
+## Connect two devices
+
+Open **Devices** and click **Go online** on both computers. Choose a nearby device or enter the address displayed on the other computer, including its port. For a new device, compare the pairing code on both screens and approve on each one. Use **Disconnect** to close the session or **Forget** to remove a saved identity. Pairing establishes a device connection. Folder sharing will be added separately.
+
+For a local test with two independent identities, build the frontend and run these commands in separate terminals.
+
+```sh
+go run -tags production . -profile .build-tools/device-a -name "Device A" -listen 127.0.0.1:0
+go run -tags production . -profile .build-tools/device-b -name "Device B" -listen 127.0.0.1:0
+```
+
+Go online in both windows. Use **Nearby devices** if the loopback adapter supports multicast, or enter the displayed address manually. For a separate test across computers, run the app normally on both machines and connect them to the same LAN. Manual connections remain available when the network blocks multicast.
 
 ## Verify or build
 

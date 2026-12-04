@@ -279,6 +279,74 @@ p {
 	margin-block-start: 0.9rem;
 }
 
+.devices {
+	display: grid;
+	gap: 1rem;
+}
+
+.device-heading,
+.device-list li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.65rem;
+}
+
+.device-addresses {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+	margin-block-start: 0.75rem;
+}
+
+.device-addresses code,
+.pairing-code {
+	padding: 0.35rem 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.35rem;
+}
+
+.device-session,
+.device-manual {
+	display: grid;
+	gap: 0.65rem;
+	margin-block-start: 1rem;
+	padding-block-start: 0.9rem;
+	border-block-start: 1px solid var(--border);
+}
+
+.device-session h3,
+.device-session p {
+	margin: 0;
+}
+
+.pairing-code {
+	justify-self: start;
+	color: var(--accent);
+	font-size: 1.2rem;
+}
+
+.device-list {
+	display: grid;
+	gap: 0.6rem;
+	margin: 0.75rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.device-list li {
+	padding: 0.65rem;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	overflow-wrap: anywhere;
+}
+
+.device-list small {
+	display: block;
+	color: var(--muted);
+}
+
 .theme-options {
 	display: flex;
 	flex-wrap: wrap;

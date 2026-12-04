@@ -1,18 +1,13 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Devices, useDeviceStatus } from "./devices.tsx";
 import { LocalFolders } from "./local-folders.tsx";
 import { readTheme, saveTheme, themes } from "./theme.ts";
 import "./style.css";
 
 const sections = {
-	Overview: [
-		"No device connected",
-		"Device pairing will be available in a later milestone.",
-	],
-	Devices: [
-		"No paired devices",
-		"Devices will appear here once pairing is available.",
-	],
+	Overview: null,
+	Devices: null,
 	"Directory Pairs": null,
 	Transfers: ["No transfers", "Sync activity and results will appear here."],
 	Settings: null,
@@ -23,6 +18,9 @@ type Section = keyof typeof sections;
 function App() {
 	const [section, setSection] = useState<Section>("Overview");
 	const [theme, setTheme] = useState(() => readTheme(window.localStorage));
+	const deviceStatus = useDeviceStatus(
+		section === "Overview" || section === "Devices",
+	);
 	const emptyState = sections[section];
 
 	function selectTheme(value: typeof theme) {
@@ -57,6 +55,17 @@ function App() {
 				<div hidden={section !== "Directory Pairs"}>
 					<LocalFolders />
 				</div>
+				{section === "Overview" && (
+					<section className="panel empty-state">
+						<h2>
+							{deviceStatus?.phase === "connected"
+								? `Connected to ${deviceStatus.peer?.name}`
+								: "No device connected"}
+						</h2>
+						<p>Open Devices to discover, pair, or manage a connection.</p>
+					</section>
+				)}
+				{section === "Devices" && <Devices status={deviceStatus} />}
 				{emptyState && (
 					<section className="panel empty-state">
 						<h2>{emptyState[0]}</h2>

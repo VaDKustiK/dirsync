@@ -1,11 +1,19 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 
+	"dirsync/src/devices"
 	"dirsync/src/localfs"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,9 +25,46 @@ var frontend embed.FS
 //go:embed src/icons/icon.png
 var icon []byte
 
+//go:embed package.json
+var packageMetadata []byte
+
 const contentSecurityPolicy = "default-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
 
 func main() {
+	profile := flag.String("profile", "", "use a separate device profile for local testing")
+	listen := flag.String("listen", "", "override the local TCP bind address")
+	deviceName := flag.String("name", "", "override the displayed device name")
+	noDiscovery := flag.Bool("no-discovery", false, "disable multicast discovery for this instance")
+	flag.Parse()
+	var metadata struct{ Version string }
+	if err := json.Unmarshal(packageMetadata, &metadata); err != nil {
+		log.Fatal(err)
+	}
+	name := "DirSync"
+	instanceID := "app.dirsync.desktop"
+	var windows application.WindowsOptions
+	var configDir string
+	var err error
+	if *profile == "" {
+		configDir, err = os.UserConfigDir()
+		if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
+			configDir, err = local, nil
+		}
+		configDir = filepath.Join(configDir, "DirSync", "devices")
+	} else {
+		configDir, err = filepath.Abs(*profile)
+		name += " (" + filepath.Base(configDir) + ")"
+		windows.WebviewUserDataPath = filepath.Join(configDir, "webview")
+		profileID := sha256.Sum256([]byte(configDir))
+		instanceID += fmt.Sprintf(".profile-%x", profileID[:8])
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	deviceService := devices.NewService(devices.Config{
+		Dir: configDir, Name: *deviceName, Version: metadata.Version,
+		Listen: *listen, NoDiscovery: *noDiscovery,
+	})
 	assets, err := fs.Sub(frontend, "ui/dist")
 	if err != nil {
 		log.Fatal(err)
@@ -34,10 +79,12 @@ func main() {
 			PromptForSingleSelection()
 	})
 	app := application.New(application.Options{
-		Name:        "DirSync",
-		Description: "Desktop utility for copying missing files between devices",
-		Icon:        icon,
-		Services:    []application.Service{application.NewService(folders)},
+		Name:           name,
+		Description:    "Desktop utility for copying missing files between devices",
+		Icon:           icon,
+		Services:       []application.Service{application.NewService(folders), application.NewService(deviceService)},
+		Windows:        windows,
+		SingleInstance: &application.SingleInstanceOptions{UniqueID: instanceID},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 			Middleware: func(next http.Handler) http.Handler {
@@ -54,7 +101,7 @@ func main() {
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
-		Title:            "DirSync",
+		Title:            name,
 		Width:            980,
 		Height:           680,
 		MinWidth:         560,
