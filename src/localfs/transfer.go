@@ -26,13 +26,21 @@ type TransferItem struct {
 }
 
 func (p *Preview) Selection(source Snapshot) []TransferItem {
+	return p.transferItems(source, false)
+}
+
+func (p *Preview) Eligible(source Snapshot) []TransferItem {
+	return p.transferItems(source, true)
+}
+
+func (p *Preview) transferItems(source Snapshot, all bool) []TransferItem {
 	entries := make(map[string]Entry, len(source.Manifest.Entries))
 	for _, item := range source.Manifest.Entries {
 		entries[item.Path] = item
 	}
 	var result []TransferItem
 	for i, row := range p.rows {
-		if p.selected[i] && row.Status == missing {
+		if (all || p.selected[i]) && row.Status == missing {
 			entry := entries[row.Path]
 			result = append(result, TransferItem{entry.Path, entry.Kind, entry.Size, entry.Modified, source.Digests[row.Path]})
 		}

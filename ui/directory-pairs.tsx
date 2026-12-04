@@ -14,6 +14,7 @@ type Pair = {
 	local: string;
 	remote: string;
 	localSource: boolean;
+	automatic: { state: keyof typeof automaticLabels; last?: string };
 };
 
 type Share = {
@@ -22,6 +23,18 @@ type Share = {
 	peerName: string;
 	name: string;
 	folder: string;
+	automatic?: "source" | "destination";
+};
+
+const automaticLabels = {
+	manual: "Manual Sync",
+	"approval-pending": "Automatic Sync · Awaiting approval",
+	"approval-needed": "Automatic Sync · New approval required",
+	paused: "Automatic Sync · Paused",
+	waiting: "Automatic Sync · Waiting for the other device",
+	checking: "Automatic Sync · Checking folders",
+	syncing: "Automatic Sync · Copying",
+	active: "Automatic Sync · Active",
 };
 
 type PairStatus = {
@@ -230,17 +243,42 @@ export function DirectoryPairs({
 										{share.name} ({share.peerName})
 									</strong>
 									<small>{share.folder}</small>
+									{share.automatic && (
+										<small>Automatic Sync {share.automatic}</small>
+									)}
 								</div>
-								<button
-									className="action"
-									type="button"
-									disabled={busy}
-									onClick={() =>
-										run(() => pairCall("RevokeFolder", share.peerId, share.id))
-									}
-								>
-									Revoke approval
-								</button>
+								<div className="folder-actions">
+									{share.automatic && (
+										<button
+											className="action"
+											type="button"
+											disabled={busy}
+											onClick={() =>
+												run(() =>
+													pairCall(
+														"RevokeSharedAutomatic",
+														share.peerId,
+														share.id,
+													),
+												)
+											}
+										>
+											Revoke Automatic Sync
+										</button>
+									)}
+									<button
+										className="action"
+										type="button"
+										disabled={busy}
+										onClick={() =>
+											run(() =>
+												pairCall("RevokeFolder", share.peerId, share.id),
+											)
+										}
+									>
+										Revoke approval
+									</button>
+								</div>
 							</li>
 						))}
 					</ul>
@@ -274,6 +312,15 @@ function PairDetails({
 		mode: string;
 		session?: number;
 	}>();
+	const automaticState = pair.automatic.state;
+	const manualActions =
+		automaticState === "manual" || automaticState === "approval-needed";
+
+	async function startTransfer(method: string, revision: number) {
+		await pairCall(method, pair.id, revision);
+		setResults(undefined);
+		onTransfer();
+	}
 
 	function action(callback: () => Promise<void>) {
 		setNotice("");
@@ -306,6 +353,43 @@ function PairDetails({
 
 	return (
 		<div className="pair-details">
+			<div className="folder-actions">
+				<strong>{automaticLabels[automaticState]}</strong>
+				{!manualActions && automaticState !== "approval-pending" && (
+					<button
+						className="action"
+						type="button"
+						disabled={busy}
+						onClick={() =>
+							run(() =>
+								pairCall(
+									"SetAutomatic",
+									pair.id,
+									automaticState === "paused" ? "resume" : "pause",
+								),
+							)
+						}
+					>
+						{automaticState === "paused"
+							? "Resume Automatic Sync"
+							: "Pause Automatic Sync"}
+					</button>
+				)}
+				{automaticState !== "manual" &&
+					automaticState !== "approval-pending" && (
+						<button
+							className="action"
+							type="button"
+							disabled={busy}
+							onClick={() =>
+								run(() => pairCall("SetAutomatic", pair.id, "disable"))
+							}
+						>
+							Switch to Manual Sync
+						</button>
+					)}
+			</div>
+			{pair.automatic.last && <p role="status">{pair.automatic.last}</p>}
 			<form
 				className="folder-actions pair-form"
 				onSubmit={(event) => {
@@ -424,11 +508,16 @@ function PairDetails({
 							? `This device → ${pair.peerName} · ${pair.remote}`
 							: `${pair.peerName} → ${pair.local}`
 					}
-					onSync={async (revision) => {
-						await pairCall("StartTransfer", pair.id, revision);
-						setResults(undefined);
-						onTransfer();
-					}}
+					onSync={
+						manualActions
+							? (revision) => startTransfer("StartTransfer", revision)
+							: undefined
+					}
+					onAutomatic={
+						manualActions
+							? (revision) => startTransfer("EnableAutomatic", revision)
+							: undefined
+					}
 				/>
 			)}
 			<button

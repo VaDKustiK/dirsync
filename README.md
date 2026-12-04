@@ -1,6 +1,6 @@
 # DirSync
 
-DirSync is a desktop utility for copying missing files between two computers. It supports secure device connections, folder comparison, and Manual Sync for approved directory pairs.
+DirSync is a desktop utility for copying missing files between two computers. It supports secure device connections, folder comparison, Manual Sync, and Automatic Sync for approved directory pairs.
 
 ## Run locally
 
@@ -53,6 +53,14 @@ The remote device can revoke a folder under **Folders you approved**. Removing a
 3. Follow progress in **Transfers**. Use **Cancel sync** on either device to stop the run. To retry, compare again and select the entries still missing.
 
 DirSync streams one file at a time, verifies its SHA-256 checksum, and publishes it only if the destination name is still free. It preserves file modification times where the filesystem supports it. Completed files stay in place after cancellation. A filesystem must support hard links within the destination folder for atomic publication. An abrupt process or power loss can leave a uniquely named `.dirsync-*.partial` staging file.
+
+## Enable Automatic Sync
+
+1. Compare a saved pair and review the direction and missing entries. Click **Enable Automatic Sync**. The other device reviews and approves the request in **Transfers**.
+2. DirSync copies eligible entries and checks for new ones once a minute while both apps are open and connected. It also checks after the devices reconnect. The same integrity and no-overwrite rules apply to both modes.
+3. In **Directory Pairs**, pause or resume scheduled checks, or choose **Switch to Manual Sync**. The folder owner can use **Revoke Automatic Sync** under **Folders you approved**. Changing the folders or direction requires fresh approval.
+
+Cancelling a run from the initiating device pauses its schedule. Cancelling from the folder owner’s device revokes the saved Automatic Sync approval. Manual folder comparisons remain available after revoking only Automatic Sync.
 
 ## Verify or build
 

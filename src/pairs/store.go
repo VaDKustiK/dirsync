@@ -25,15 +25,35 @@ type savedPair struct {
 	Pair
 	Local          localfs.ApprovedFolder `json:"local"`
 	RemoteRevision string                 `json:"remoteRevision,omitempty"`
+	Automatic      automaticConsent       `json:"automatic,omitempty"`
+	AutomaticLast  string                 `json:"automaticLast,omitempty"`
+}
+
+type automaticConsent struct {
+	Token         string `json:"token,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Paused        bool   `json:"paused,omitempty"`
+	NeedsApproval bool   `json:"needsApproval,omitempty"`
+}
+
+func (p *savedPair) invalidateAutomatic() {
+	p.Automatic = automaticConsent{NeedsApproval: p.Automatic.Token != "" || p.Automatic.NeedsApproval}
+	p.AutomaticLast = ""
+}
+
+type sharedConsent struct {
+	Token string `json:"token,omitempty"`
+	Push  bool   `json:"push,omitempty"`
 }
 
 type share struct {
-	ID       string                 `json:"id"`
-	PeerID   string                 `json:"peerId"`
-	PeerName string                 `json:"peerName"`
-	Name     string                 `json:"name"`
-	Folder   localfs.ApprovedFolder `json:"folder"`
-	Revision string                 `json:"revision"`
+	ID        string                 `json:"id"`
+	PeerID    string                 `json:"peerId"`
+	PeerName  string                 `json:"peerName"`
+	Name      string                 `json:"name"`
+	Folder    localfs.ApprovedFolder `json:"folder"`
+	Revision  string                 `json:"revision"`
+	Automatic sharedConsent          `json:"automatic,omitempty"`
 }
 
 type settings struct {

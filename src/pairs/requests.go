@@ -14,10 +14,13 @@ import (
 )
 
 type folderRequest struct {
-	Op       string `json:"op"`
-	Pair     string `json:"pair"`
-	Name     string `json:"name,omitempty"`
-	Verified bool   `json:"verified,omitempty"`
+	Op        string `json:"op"`
+	Pair      string `json:"pair"`
+	Name      string `json:"name,omitempty"`
+	Verified  bool   `json:"verified,omitempty"`
+	Automatic string `json:"automatic,omitempty"`
+	Revision  string `json:"revision,omitempty"`
+	Push      bool   `json:"push,omitempty"`
 }
 
 type folderResponse struct {
@@ -25,6 +28,11 @@ type folderResponse struct {
 	Folder   string            `json:"folder,omitempty"`
 	Revision string            `json:"revision,omitempty"`
 	Snapshot *localfs.Snapshot `json:"snapshot,omitempty"`
+}
+
+type folderScan struct {
+	cancel    context.CancelFunc
+	automatic bool
 }
 
 func keyFor(peerID, pairID string) string { return peerID + "/" + pairID }
@@ -67,6 +75,7 @@ func updateRemote(pair *savedPair, result folderResponse) bool {
 		return false
 	}
 	pair.RemoteRevision, pair.Remote = result.Revision, result.Folder
+	pair.invalidateAutomatic()
 	pair.Revision++
 	pair.Compared = Pair{}.Compared
 	return true
@@ -91,7 +100,7 @@ func (s *Service) request(ctx context.Context, peer string, request folderReques
 			(request.Op == "scan") != (response.Snapshot != nil) {
 			return folderResponse{}, errors.New("invalid approved folder response")
 		}
-	case "pending", "declined", "unapproved":
+	case "pending", "declined", "unapproved", "automatic-unapproved":
 		if response.Revision != "" || response.Folder != "" || response.Snapshot != nil {
 			return folderResponse{}, errors.New("unexpected folder data")
 		}
@@ -122,7 +131,19 @@ func (s *Service) handle(ctx context.Context, peer devices.Peer, session uint64,
 	}
 	key := keyFor(peer.ID, request.Pair)
 	if request.Op == "scan" {
-		return s.snapshot(ctx, key, request.Verified)
+		return s.snapshot(ctx, key, request)
+	}
+	if request.Op == "automatic-revoke" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		share, exists := s.config.Shares[key]
+		if !exists || share.Automatic.Token == "" || share.Automatic.Token != request.Automatic {
+			return json.Marshal(folderResponse{State: "automatic-unapproved"})
+		}
+		if err := s.revokeSharedAutomatic(key); err != nil {
+			return nil, err
+		}
+		return json.Marshal(folderResponse{State: "automatic-unapproved"})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -171,12 +192,17 @@ func (a share) response() folderResponse {
 	return folderResponse{State: "approved", Folder: filepath.Base(a.Folder.Path), Revision: a.Revision}
 }
 
-func (s *Service) snapshot(ctx context.Context, key string, verified bool) ([]byte, error) {
+func (s *Service) snapshot(ctx context.Context, key string, request folderRequest) ([]byte, error) {
 	s.mu.Lock()
 	approval, approved := s.config.Shares[key]
 	if s.closed || ctx.Err() != nil {
 		s.mu.Unlock()
 		return nil, context.Canceled
+	}
+	if request.Automatic != "" && (!approved || approval.Revision != request.Revision ||
+		!approval.acceptsAutomatic(request.Automatic, request.Push)) {
+		s.mu.Unlock()
+		return json.Marshal(folderResponse{State: "automatic-unapproved"})
 	}
 	if !approved {
 		s.mu.Unlock()
@@ -187,7 +213,7 @@ func (s *Service) snapshot(ctx context.Context, key string, verified bool) ([]by
 		return nil, errors.New("the approved folder is already being scanned")
 	}
 	scanCtx, cancel := context.WithCancel(ctx)
-	s.serving[key] = cancel
+	s.serving[key] = folderScan{cancel: cancel, automatic: request.Automatic != ""}
 	s.mu.Unlock()
 	defer func() {
 		cancel()
@@ -196,7 +222,7 @@ func (s *Service) snapshot(ctx context.Context, key string, verified bool) ([]by
 		s.mu.Unlock()
 	}()
 
-	snapshot, err := approval.Folder.Snapshot(scanCtx, verified)
+	snapshot, err := approval.Folder.Snapshot(scanCtx, request.Verified)
 	if err != nil {
 		if scanCtx.Err() != nil {
 			return nil, errors.New("the remote comparison was cancelled")
@@ -212,7 +238,11 @@ func (s *Service) snapshot(ctx context.Context, key string, verified bool) ([]by
 	body, err := json.Marshal(result)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if scanCtx.Err() != nil || s.config.Shares[key].Revision != approval.Revision {
+	current := s.config.Shares[key]
+	if request.Automatic != "" && (!current.acceptsAutomatic(request.Automatic, request.Push) || current.Revision != approval.Revision) {
+		return json.Marshal(folderResponse{State: "automatic-unapproved"})
+	}
+	if scanCtx.Err() != nil || current.Revision != approval.Revision {
 		return nil, errors.New("the remote folder approval changed")
 	}
 	return body, err
@@ -297,9 +327,9 @@ func (s *Service) forget(peer string) error {
 			delete(s.pending, key)
 		}
 	}
-	for key, cancel := range s.serving {
+	for key, scan := range s.serving {
 		if strings.HasPrefix(key, peer+"/") {
-			cancel()
+			scan.cancel()
 		}
 	}
 	if s.config.Pairs[s.previewID].PeerID == peer {
@@ -312,8 +342,8 @@ func (s *Service) forget(peer string) error {
 }
 
 func (s *Service) cancelShare(key string) {
-	if cancel := s.serving[key]; cancel != nil {
-		cancel()
+	if scan, exists := s.serving[key]; exists {
+		scan.cancel()
 	}
 	if s.incoming != nil && s.incoming.key == key {
 		s.endRemote("cancelled", "Folder approval changed.")

@@ -18,15 +18,17 @@ import (
 
 type PairView struct {
 	Pair
-	Local string `json:"local"`
+	Local     string        `json:"local"`
+	Automatic AutomaticView `json:"automatic"`
 }
 
 type ShareView struct {
-	ID       string `json:"id"`
-	PeerID   string `json:"peerId"`
-	PeerName string `json:"peerName"`
-	Name     string `json:"name"`
-	Folder   string `json:"folder"`
+	ID        string `json:"id"`
+	PeerID    string `json:"peerId"`
+	PeerName  string `json:"peerName"`
+	Name      string `json:"name"`
+	Folder    string `json:"folder"`
+	Automatic string `json:"automatic,omitempty"`
 }
 
 type View struct {
@@ -51,7 +53,7 @@ type Service struct {
 	mu             sync.Mutex
 	config         settings
 	pending        map[string]pendingShare
-	serving        map[string]context.CancelFunc
+	serving        map[string]folderScan
 	scan           context.CancelFunc
 	picking        bool
 	closed         bool
@@ -60,9 +62,13 @@ type Service struct {
 	previewSeq     uint64
 	source         localfs.Snapshot
 	previewSession uint64
+	previewMode    string
 	outgoing       *transferRun
 	incoming       *remoteTransfer
 	transfer       TransferView
+	automaticWork  string
+	schedule       map[string]automaticSchedule
+	stopSchedule   chan struct{}
 }
 
 func NewService(dir string, peerService *devices.Service, pick func(string) (string, error)) (*Service, error) {
@@ -72,9 +78,11 @@ func NewService(dir string, peerService *devices.Service, pick func(string) (str
 	}
 	s := &Service{
 		dir: dir, devices: peerService, pick: pick, config: config,
-		pending: make(map[string]pendingShare), serving: make(map[string]context.CancelFunc),
+		pending: make(map[string]pendingShare), serving: make(map[string]folderScan),
+		schedule: make(map[string]automaticSchedule), stopSchedule: make(chan struct{}),
 	}
 	s.send = devices.AttachRequests(peerService, s.handle, s.forget)
+	go s.automaticLoop()
 	return s, nil
 }
 
@@ -85,10 +93,18 @@ func (s *Service) Status() View {
 	view := View{Pairs: []PairView{}, Shares: []ShareView{}, Pending: []ShareView{}}
 	view.Transfer = s.transfer
 	for _, pair := range s.config.Pairs {
-		view.Pairs = append(view.Pairs, PairView{pair.Pair, pair.Local.Path})
+		view.Pairs = append(view.Pairs, PairView{pair.Pair, pair.Local.Path, s.automaticView(pair, device)})
 	}
 	for _, share := range s.config.Shares {
-		view.Shares = append(view.Shares, ShareView{share.ID, share.PeerID, share.PeerName, share.Name, share.Folder.Path})
+		role := ""
+		if share.Automatic.Token != "" {
+			role = "source"
+			if share.Automatic.Push {
+				role = "destination"
+			}
+		}
+		view.Shares = append(view.Shares, ShareView{ID: share.ID, PeerID: share.PeerID, PeerName: share.PeerName,
+			Name: share.Name, Folder: share.Folder.Path, Automatic: role})
 	}
 	for _, request := range s.pending {
 		if device.Phase == "connected" && request.session == device.Session && !request.declined {
@@ -163,9 +179,11 @@ func (s *Service) change(id string, edit func(*savedPair)) error {
 		return errors.New("the directory pair no longer exists")
 	}
 	old := pair.Revision
+	previous := pair
 	edit(&pair)
 	if old != pair.Revision {
 		pair.Compared = Pair{}.Compared
+		pair.invalidateAutomatic()
 	}
 	next := s.copySettings()
 	next.Pairs[id] = pair
@@ -174,6 +192,7 @@ func (s *Service) change(id string, edit func(*savedPair)) error {
 	}
 	if old != pair.Revision {
 		s.clearPreview(id)
+		s.notifyAutomaticRevocation(previous)
 	}
 	return nil
 }
@@ -185,11 +204,14 @@ func (s *Service) RemovePair(id string) error {
 		return errors.New("wait for the comparison or transfer to finish")
 	}
 	next := s.copySettings()
+	previous := next.Pairs[id]
 	delete(next.Pairs, id)
 	if err := s.save(next); err != nil {
 		return err
 	}
 	s.clearPreview(id)
+	delete(s.schedule, id)
+	s.notifyAutomaticRevocation(previous)
 	return nil
 }
 
@@ -257,12 +279,15 @@ func validPairID(id string) bool {
 func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed = true
+	if !s.closed {
+		close(s.stopSchedule)
+		s.closed = true
+	}
 	if s.scan != nil {
 		s.scan()
 	}
-	for _, cancel := range s.serving {
-		cancel()
+	for _, scan := range s.serving {
+		scan.cancel()
 	}
 	if s.outgoing != nil {
 		s.outgoing.cancel()

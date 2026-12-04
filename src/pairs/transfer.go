@@ -37,37 +37,56 @@ func (s *Service) StartTransfer(id string, revision uint64) error {
 		s.previewSeq != revision || s.previewSession != device.Session || s.preview == nil {
 		return errors.New("run a new comparison before syncing this pair")
 	}
+	if pair.Automatic.Token != "" {
+		return errors.New("disable Automatic Sync to switch this pair to Manual Sync")
+	}
 	entries := s.preview.Selection(s.source)
 	size, err := transferSize(entries)
 	if err != nil {
 		return err
 	}
+	s.launchTransfer(connection, device.Session, pair, entries, size, "", false)
+	s.clearPreview(id)
+	return nil
+}
+
+func (s *Service) launchTransfer(connection context.Context, session uint64, pair savedPair, entries []localfs.TransferItem, size int64, token string, setup bool) {
 	ctx, cancel := context.WithCancel(connection)
-	run := &transferRun{pair: pair, cancel: cancel, session: device.Session, offer: transferRequest{
-		Op: "offer", Run: newID(), Pair: id, Revision: pair.RemoteRevision, Push: pair.LocalSource, Items: entries,
+	run := &transferRun{pair: pair, cancel: cancel, session: session, offer: transferRequest{
+		Op: "offer", Run: newID(), Pair: pair.ID, Revision: pair.RemoteRevision, Push: pair.LocalSource,
+		Items: entries, Automatic: token, Setup: setup,
 	}}
 	view := TransferView{ID: run.offer.Run, Phase: "waiting", Total: len(entries), Bytes: size,
-		From: pair.Local.Path, To: pair.PeerName + " · " + pair.Remote}
+		From: pair.Local.Path, To: pair.PeerName + " · " + pair.Remote, Automatic: token != ""}
 	if !pair.LocalSource {
 		view.From, view.To = view.To, view.From
 	}
 	s.outgoing, s.transfer = run, view
-	s.clearPreview(id)
 	go s.runTransfer(ctx, run, size)
-	return nil
 }
 
-func (s *Service) CancelTransfer(id string) {
+func (s *Service) CancelTransfer(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.transfer.ID != id {
-		return
+		return nil
 	}
 	if s.outgoing != nil {
+		run := s.outgoing
+		if run.offer.Automatic != "" && s.config.Pairs[run.pair.ID].Automatic.Token == run.offer.Automatic {
+			if err := s.setAutomatic(run.pair.ID, "pause"); err != nil {
+				run.cancel()
+				return err
+			}
+		}
 		s.outgoing.cancel()
 	} else if s.incoming != nil {
+		if s.incoming.offer.Automatic != "" && s.config.Shares[s.incoming.key].Automatic.Token == s.incoming.offer.Automatic {
+			return s.revokeSharedAutomatic(s.incoming.key)
+		}
 		s.endRemote("cancelled", "Transfer cancelled.")
 	}
+	return nil
 }
 
 func (s *Service) exchangeTransfer(ctx context.Context, run *transferRun, request transferRequest) (transferReply, error) {
@@ -76,6 +95,10 @@ func (s *Service) exchangeTransfer(ctx context.Context, run *transferRun, reques
 		return result, err
 	}
 	request.Run = run.offer.Run
+	if request.Op != "offer" && run.offer.Automatic != "" {
+		request.Automatic, request.Pair, request.Revision, request.Push =
+			run.offer.Automatic, run.offer.Pair, run.offer.Revision, run.offer.Push
+	}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return result, err
@@ -90,6 +113,9 @@ func (s *Service) exchangeTransfer(ctx context.Context, run *transferRun, reques
 	if err := json.Unmarshal(reply, &result); err != nil {
 		return result, errors.New("invalid response from the other device")
 	}
+	if result.Phase == "approval-needed" {
+		return result, errAutomaticApproval
+	}
 	if len(result.Data) > transferChunk {
 		return result, errors.New("the other device sent an oversized file chunk")
 	}
@@ -99,6 +125,7 @@ func (s *Service) exchangeTransfer(ctx context.Context, run *transferRun, reques
 func (s *Service) runTransfer(ctx context.Context, run *transferRun, size int64) {
 	phase, message := "interrupted", ""
 	offered := false
+	approvalLost := false
 	defer func() {
 		if offered && phase != "finished" {
 			cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -116,11 +143,15 @@ func (s *Service) runTransfer(ctx context.Context, run *transferRun, size int64)
 		s.mu.Lock()
 		s.outgoing = nil
 		s.transfer.Phase, s.transfer.Message, s.transfer.Current = phase, message, ""
+		if run.offer.Automatic != "" {
+			s.finishAutomatic(run, approvalLost, phase, message)
+		}
 		s.mu.Unlock()
 		run.cancel()
 	}()
 	fail := func(err error) {
 		message = err.Error()
+		approvalLost = errors.Is(err, errAutomaticApproval)
 		if errors.Is(err, context.Canceled) {
 			if connection, ok := devices.ConnectionContext(s.devices, run.session); !ok || connection.Err() != nil {
 				phase, message = "interrupted", "The device disconnected."
@@ -137,16 +168,26 @@ func (s *Service) runTransfer(ctx context.Context, run *transferRun, size int64)
 			return
 		}
 	}
-	if _, err := s.exchangeTransfer(ctx, run, run.offer); err != nil {
+	response, err := s.exchangeTransfer(ctx, run, run.offer)
+	if err != nil {
 		fail(err)
 		return
 	}
 	offered = true
-	if err := s.awaitTransfer(ctx, run); err != nil {
-		fail(err)
-		return
+	if response.Phase != "running" {
+		if err := s.awaitTransfer(ctx, run); err != nil {
+			fail(err)
+			return
+		}
 	}
 	s.mu.Lock()
+	if run.offer.Setup {
+		if err := s.rememberAutomatic(ctx, run); err != nil {
+			s.mu.Unlock()
+			fail(err)
+			return
+		}
+	}
 	s.transfer.Phase = "running"
 	s.mu.Unlock()
 	completed, failed := 0, 0
@@ -178,7 +219,7 @@ func (s *Service) runTransfer(ctx context.Context, run *transferRun, size int64)
 		s.transfer.Message = lastFailure
 		s.mu.Unlock()
 	}
-	_, err := s.exchangeTransfer(ctx, run, transferRequest{Op: "done", Completed: completed, Failed: failed})
+	_, err = s.exchangeTransfer(ctx, run, transferRequest{Op: "done", Completed: completed, Failed: failed})
 	if err != nil {
 		fail(err)
 		return

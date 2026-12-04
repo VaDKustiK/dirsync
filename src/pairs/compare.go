@@ -35,23 +35,7 @@ func (s *Service) CompareFolders(parent context.Context, id, mode string) (local
 		s.scan = nil
 		s.mu.Unlock()
 	}()
-	verified := mode == "verified"
-	remote, err := s.request(ctx, pair.PeerID, folderRequest{Op: "scan", Pair: id, Verified: verified})
-	if err != nil {
-		return localfs.ComparisonPage{}, err
-	}
-	if remote.State != "approved" {
-		return localfs.ComparisonPage{}, errors.New("the other device needs to approve a folder for this pair")
-	}
-	local, err := pair.Local.Snapshot(ctx, verified)
-	if err != nil {
-		return localfs.ComparisonPage{}, err
-	}
-	source, destination, target := local, *remote.Snapshot, device.Peer.OS
-	if !pair.LocalSource {
-		source, destination, target = destination, source, runtime.GOOS
-	}
-	preview, err := localfs.CompareSnapshots(ctx, source, destination, target, verified)
+	preview, source, remote, err := s.comparePair(ctx, pair, device.Peer.OS, mode, false)
 	if err != nil {
 		return localfs.ComparisonPage{}, err
 	}
@@ -73,8 +57,37 @@ func (s *Service) CompareFolders(parent context.Context, id, mode string) (local
 	}
 	s.previewSeq++
 	s.preview, s.previewID = preview, id
-	s.source, s.previewSession = source, device.Session
+	s.source, s.previewSession, s.previewMode = source, device.Session, mode
 	return preview.Page(s.previewSeq, "all", "", 0), nil
+}
+
+func (s *Service) comparePair(ctx context.Context, pair savedPair, peerOS, mode string, automatic bool) (*localfs.Preview, localfs.Snapshot, folderResponse, error) {
+	var source localfs.Snapshot
+	verified := mode == "verified"
+	request := folderRequest{Op: "scan", Pair: pair.ID, Verified: verified}
+	if automatic {
+		request.Automatic, request.Revision, request.Push = pair.Automatic.Token, pair.RemoteRevision, pair.LocalSource
+	}
+	remote, err := s.request(ctx, pair.PeerID, request)
+	if err != nil {
+		return nil, source, remote, err
+	}
+	if remote.State != "approved" {
+		if automatic {
+			return nil, source, remote, errAutomaticApproval
+		}
+		return nil, source, remote, errors.New("the other device needs to approve a folder for this pair")
+	}
+	local, err := pair.Local.Snapshot(ctx, verified)
+	if err != nil {
+		return nil, source, remote, err
+	}
+	source, destination, target := local, *remote.Snapshot, peerOS
+	if !pair.LocalSource {
+		source, destination, target = destination, source, runtime.GOOS
+	}
+	preview, err := localfs.CompareSnapshots(ctx, source, destination, target, verified)
+	return preview, source, remote, err
 }
 
 func (s *Service) ComparisonPage(revision uint64, filter, query string, page int) (localfs.ComparisonPage, error) {

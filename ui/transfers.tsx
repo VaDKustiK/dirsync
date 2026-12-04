@@ -20,6 +20,7 @@ export type TransferStatus = {
 	failed: number;
 	current?: string;
 	message?: string;
+	automatic?: boolean;
 };
 
 const labels = {
@@ -83,7 +84,13 @@ function Transfer({ id, status }: { id: string; status: TransferStatus }) {
 
 	return (
 		<section className="panel device-panel">
-			<h2>{phase ? labels[phase] : ""}</h2>
+			<h2>
+				{phase === "approval" && status.automatic
+					? "Approve Automatic Sync"
+					: phase
+						? labels[phase]
+						: ""}
+			</h2>
 			<p className="folder-path">
 				{status.from} → {status.to}
 			</p>
@@ -94,6 +101,13 @@ function Transfer({ id, status }: { id: string; status: TransferStatus }) {
 			</p>
 			{phase === "approval" && (
 				<>
+					{status.automatic && (
+						<p>
+							Approval covers this direction and future missing entries in this
+							pair while both devices are connected. Revoke access at any time
+							in Directory Pairs.
+						</p>
+					)}
 					<ul className="device-list" aria-label="Selected transfer entries">
 						{items?.map((item) => (
 							<li key={item.path}>
@@ -136,7 +150,7 @@ function Transfer({ id, status }: { id: string; status: TransferStatus }) {
 							disabled={busy || !items}
 							onClick={() => act("RespondTransfer", true)}
 						>
-							Approve sync
+							{status.automatic ? "Approve Automatic Sync" : "Approve sync"}
 						</button>
 						<button
 							className="action"

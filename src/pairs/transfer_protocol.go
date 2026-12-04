@@ -30,6 +30,7 @@ type TransferView struct {
 	Failed    int    `json:"failed"`
 	Current   string `json:"current,omitempty"`
 	Message   string `json:"message,omitempty"`
+	Automatic bool   `json:"automatic,omitempty"`
 }
 
 type transferRequest struct {
@@ -44,6 +45,8 @@ type transferRequest struct {
 	Digest    string                 `json:"digest,omitempty"`
 	Completed int                    `json:"completed,omitempty"`
 	Failed    int                    `json:"failed,omitempty"`
+	Automatic string                 `json:"automatic,omitempty"`
+	Setup     bool                   `json:"setup,omitempty"`
 }
 
 type transferReply struct {
@@ -100,13 +103,22 @@ func (s *Service) handleTransfer(ctx context.Context, peer devices.Peer, session
 	}
 	if request.Op == "offer" {
 		if err := s.offerTransfer(connection, peer, session, request); err != nil {
+			if errors.Is(err, errAutomaticApproval) {
+				return json.Marshal(transferReply{Phase: "approval-needed"})
+			}
 			return nil, err
 		}
-		return json.Marshal(transferReply{Phase: "approval"})
+		return json.Marshal(transferReply{Phase: s.transfer.Phase})
 	}
 	run := s.incoming
 	if run == nil || run.session != session || run.offer.Run != request.Run ||
 		s.config.Shares[run.key].Revision != run.offer.Revision {
+		if request.Automatic != "" {
+			share := s.config.Shares[keyFor(peer.ID, request.Pair)]
+			if share.Revision != request.Revision || !share.acceptsAutomatic(request.Automatic, request.Push) {
+				return json.Marshal(transferReply{Phase: "approval-needed"})
+			}
+		}
 		return nil, errors.New("this transfer is no longer approved")
 	}
 	switch request.Op {
@@ -147,11 +159,24 @@ func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session 
 	key := keyFor(peer.ID, offer.Pair)
 	allowed, ok := s.config.Shares[key]
 	if !ok || allowed.Revision != offer.Revision {
+		if offer.Automatic != "" {
+			return errAutomaticApproval
+		}
 		return errors.New("folder approval changed; compare again")
 	}
-	size, err := transferSize(offer.Items)
-	if err != nil {
-		return err
+	if offer.Setup && offer.Automatic == "" || offer.Automatic != "" && !validPairID(offer.Automatic) {
+		return errors.New("invalid automatic approval request")
+	}
+	if offer.Automatic != "" && !offer.Setup && !allowed.acceptsAutomatic(offer.Automatic, offer.Push) {
+		return errAutomaticApproval
+	}
+	var size int64
+	if len(offer.Items) != 0 || !offer.Setup {
+		var err error
+		size, err = transferSize(offer.Items)
+		if err != nil {
+			return err
+		}
 	}
 	target := peer.OS
 	if offer.Push {
@@ -163,7 +188,16 @@ func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session 
 		}
 	}
 	view := TransferView{ID: offer.Run, Phase: "approval", Total: len(offer.Items), Bytes: size,
-		From: peer.Name, To: allowed.Folder.Path}
+		From: peer.Name, To: allowed.Folder.Path, Automatic: offer.Automatic != ""}
+	lifetime := 2 * time.Minute
+	if view.Automatic && !offer.Setup {
+		if offer.Push {
+			if err := allowed.Folder.CheckSpace(size); err != nil {
+				return err
+			}
+		}
+		view.Phase, lifetime = "running", 45*time.Second
+	}
 	if !offer.Push {
 		view.From, view.To = allowed.Folder.Path, peer.Name
 	}
@@ -176,7 +210,7 @@ func (s *Service) offerTransfer(ctx context.Context, peer devices.Peer, session 
 		}
 	}
 	run.stop = context.AfterFunc(ctx, func() { expire("interrupted", "The device disconnected.") })
-	run.timer = time.AfterFunc(2*time.Minute, func() { expire("interrupted", "The transfer timed out.") })
+	run.timer = time.AfterFunc(lifetime, func() { expire("interrupted", "The transfer timed out.") })
 	s.incoming, s.transfer = run, view
 	return nil
 }
@@ -194,6 +228,19 @@ func (s *Service) RespondTransfer(id string, approve bool) error {
 	}
 	if run.offer.Push {
 		if err := run.folder.CheckSpace(s.transfer.Bytes); err != nil {
+			s.transfer.Phase, s.transfer.Message = "declined", err.Error()
+			return err
+		}
+	}
+	if run.offer.Setup {
+		share, ok := s.config.Shares[run.key]
+		if !ok || share.Revision != run.offer.Revision {
+			return errAutomaticApproval
+		}
+		share.Automatic = sharedConsent{Token: run.offer.Automatic, Push: run.offer.Push}
+		next := s.copySettings()
+		next.Shares[run.key] = share
+		if err := s.save(next); err != nil {
 			s.transfer.Phase, s.transfer.Message = "declined", err.Error()
 			return err
 		}
@@ -273,6 +320,9 @@ func (s *Service) TransferSelection(id string, page int) ([]localfs.TransferItem
 		return nil, errors.New("the transfer approval is no longer active")
 	}
 	items := s.incoming.offer.Items
+	if len(items) == 0 {
+		return []localfs.TransferItem{}, nil
+	}
 	const pageSize = 30
 	if page < 0 || page > (len(items)-1)/pageSize {
 		return nil, errors.New("invalid transfer selection page")
