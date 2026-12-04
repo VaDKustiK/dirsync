@@ -141,6 +141,74 @@ p {
 	padding-block: 1.5rem;
 }
 
+.folder-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+	gap: 0.75rem;
+	margin-block: 1rem;
+}
+
+.folder-card {
+	min-width: 0;
+	padding: 0.85rem;
+	border: 1px solid var(--border);
+	border-radius: 0.45rem;
+}
+
+.folder-card h3 {
+	margin: 0;
+	font-size: 0.95rem;
+}
+
+.folder-path,
+.folder-result li {
+	overflow-wrap: anywhere;
+}
+
+.folder-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.action {
+	padding: 0.5rem 0.7rem;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	background: var(--background);
+	color: var(--text);
+	font: inherit;
+	cursor: pointer;
+}
+
+.primary-action {
+	background: var(--selected);
+	color: var(--accent);
+	font-weight: 650;
+}
+
+.action:disabled {
+	opacity: 0.56;
+	cursor: default;
+}
+
+.folder-card > .action,
+.folder-result details {
+	margin-block-start: 0.7rem;
+}
+
+.folder-result ul {
+	padding-inline-start: 1.2rem;
+}
+
+.folder-result li span {
+	color: var(--muted);
+}
+
+.local-folders [role="status"]:not(:empty) {
+	margin-block-start: 0.75rem;
+}
+
 .theme-options {
 	display: flex;
 	flex-wrap: wrap;

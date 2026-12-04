@@ -1,6 +1,6 @@
 # DirSync
 
-DirSync is a desktop utility for copying missing files between two computers. The first milestone provides a shared desktop shell, navigation and persistent appearance settings. Device pairing, directory comparison and sync are later milestones.
+DirSync is a desktop utility for copying missing files between two computers. The desktop app currently includes persistent appearance settings and a local folder preview.
 
 ## Run locally
 
@@ -19,6 +19,8 @@ go run -tags production .
 ```
 
 Open **Settings**, choose **Light**, close the window and launch again to check that the theme is retained. **System** follows the OS appearance. For frontend work alone, run `npm run dev` and open `http://127.0.0.1:1420`. The standalone browser preview and the desktop app have separate webview storage.
+
+In **Directory Pairs**, use the native pickers to choose a source and destination on this computer, then click **Scan folders**. The scan reads metadata, shows counts, and previews up to 50 scanned entries and 50 skipped entries per folder. You can cancel a scan while it runs. Folder approvals last for the current app session.
 
 ## Verify or build
 

@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 
+	"dirsync/src/localfs"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -15,7 +17,7 @@ var frontend embed.FS
 //go:embed src/icons/icon.png
 var icon []byte
 
-const contentSecurityPolicy = "default-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+const contentSecurityPolicy = "default-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
 
 func main() {
 	assets, err := fs.Sub(frontend, "ui/dist")
@@ -23,10 +25,19 @@ func main() {
 		log.Fatal(err)
 	}
 
+	folders := localfs.NewService(func(side string) (string, error) {
+		return application.Get().Dialog.OpenFile().
+			SetTitle("Choose " + side + " folder").
+			CanChooseDirectories(true).
+			CanChooseFiles(false).
+			CanCreateDirectories(false).
+			PromptForSingleSelection()
+	})
 	app := application.New(application.Options{
 		Name:        "DirSync",
 		Description: "Desktop utility for copying missing files between devices",
 		Icon:        icon,
+		Services:    []application.Service{application.NewService(folders)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 			Middleware: func(next http.Handler) http.Handler {

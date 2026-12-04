@@ -1,5 +1,6 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { LocalFolders } from "./local-folders.tsx";
 import { readTheme, saveTheme, themes } from "./theme.ts";
 import "./style.css";
 
@@ -12,10 +13,7 @@ const sections = {
 		"No paired devices",
 		"Devices will appear here once pairing is available.",
 	],
-	"Directory Pairs": [
-		"No directory pairs",
-		"Directory pairs will connect approved folders on two devices.",
-	],
+	"Directory Pairs": null,
 	Transfers: ["No transfers", "Sync activity and results will appear here."],
 	Settings: null,
 };
@@ -56,12 +54,16 @@ function App() {
 			</aside>
 			<main aria-labelledby="page-heading">
 				<h1 id="page-heading">{section}</h1>
-				{emptyState ? (
+				<div hidden={section !== "Directory Pairs"}>
+					<LocalFolders />
+				</div>
+				{emptyState && (
 					<section className="panel empty-state">
 						<h2>{emptyState[0]}</h2>
 						<p>{emptyState[1]}</p>
 					</section>
-				) : (
+				)}
+				{section === "Settings" && (
 					<fieldset className="panel">
 						<legend>Appearance</legend>
 						<div className="theme-options">
