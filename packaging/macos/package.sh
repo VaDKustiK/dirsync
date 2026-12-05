@@ -28,7 +28,12 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$work/DirSync.iconset" -o "$app/Resources/DirSync.icns"
 
-codesign --force --sign - "$volume/DirSync.app"
+if [[ -n "${DIRSYNC_MACOS_KEYCHAIN:-}" ]]; then
+  codesign --force --keychain "$DIRSYNC_MACOS_KEYCHAIN" --sign "${MACOS_SIGN_IDENTITY:?Missing signing identity}" \
+    --timestamp --options runtime "$volume/DirSync.app"
+else
+  codesign --force --sign - "$volume/DirSync.app"
+fi
 codesign --verify --strict "$volume/DirSync.app"
 ln -s /Applications "$volume/Applications"
 output="dist/DirSync_${version}_macos_${arch}.dmg"

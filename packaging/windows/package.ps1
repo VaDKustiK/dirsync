@@ -1,7 +1,9 @@
 param(
     [string]$MakeNSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
     [string]$TestKey = '',
-    [string]$TestDirectory = ''
+    [string]$TestDirectory = '',
+    [string]$SignTool = '',
+    [string]$Thumbprint = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -17,6 +19,11 @@ if ($TestKey -and $TestDirectory) {
     $defines += @("/DAPP_KEY=$TestKey", "/DAPP_DIR=$dir", "/DOUTPUT_SUFFIX=-smoke")
 } elseif ($TestKey -or $TestDirectory) {
     throw 'Supply both smoke-test parameters.'
+}
+if ($SignTool -or $Thumbprint) {
+    if (!$SignTool -or $Thumbprint -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid uninstaller signing configuration.' }
+    $signToolPath = (Resolve-Path -LiteralPath $SignTool).Path
+    $defines += @("/DSIGNTOOL=$signToolPath", "/DTHUMBPRINT=$Thumbprint")
 }
 & $MakeNSIS @defines (Join-Path $PSScriptRoot 'DirSync.nsi')
 if ($LASTEXITCODE -ne 0) { throw 'NSIS packaging failed.' }

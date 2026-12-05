@@ -81,7 +81,7 @@ Close DirSync before replacing or removing its application files. Upgrades and u
 | Arch and compatible distributions | Run `sudo pacman -U ./dirsync-VERSION-1-x86_64.pkg.tar.zst`. | `sudo pacman -R dirsync` |
 | Linux x64 AppImage | Make it executable and run it. It uses host GTK 4, WebKitGTK 6.0 and glibc 2.39 or newer. If mounting with FUSE is unavailable, use `--appimage-extract-and-run`. Replace the AppImage to upgrade. | Remove the AppImage and any shortcuts you created for it. |
 
-The **Packaging** GitHub Actions workflow builds and validates preview artifacts. These builds use no Windows publisher signature or Apple notarization. Networked device and native GUI checks remain separate.
+**CI** builds and validates preview artifacts for all target platforms. Download the verified bundle from the run’s **Artifacts** section. These preview builds use no Windows publisher signature or Apple notarization. The manual Packaging workflow produces the same previews. See the [release guide](packaging/RELEASING.md) for production signing, checksums and approval.
 
 ### Build packages locally
 

@@ -13,6 +13,9 @@ Unicode true
 !endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_KEY}"
 !define WEBVIEW_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!ifdef SIGNTOOL
+  !uninstfinalize '"${SIGNTOOL}" sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /sha1 ${THUMBPRINT} "%1"' = 0
+!endif
 
 Name "DirSync"
 OutFile "${REPO}\dist\DirSync_${VERSION}_windows_x64_setup${OUTPUT_SUFFIX}.exe"

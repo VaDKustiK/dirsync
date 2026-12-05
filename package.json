@@ -10,8 +10,8 @@
 	"scripts": {
 		"dev": "vite ui --host 127.0.0.1 --port 1420 --strictPort",
 		"build": "tsc -p ui/tsconfig.json && vite build ui",
-		"check": "biome check ui package.json && tsc -p ui/tsconfig.json",
-		"test": "node --test ui/theme.test.mjs"
+		"check": "biome check ui packaging package.json && tsc -p ui/tsconfig.json",
+		"test": "node --test ui/theme.test.mjs packaging/release.test.mjs"
 	},
 	"dependencies": {
 		"@wailsio/runtime": "3.0.0",

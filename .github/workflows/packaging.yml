@@ -2,11 +2,28 @@ name: Packaging
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "packaging/**"
-      - ".github/workflows/packaging.yml"
+  workflow_call:
+    inputs:
+      production:
+        type: boolean
+        default: false
+    secrets:
+      WINDOWS_CERTIFICATE:
+        required: false
+      WINDOWS_CERTIFICATE_PASSWORD:
+        required: false
+      MACOS_CERTIFICATE:
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        required: false
+      MACOS_SIGN_IDENTITY:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      APPLE_APP_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -15,7 +32,9 @@ jobs:
   installers:
     name: Packages (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 65
+    env:
+      DIRSYNC_PRODUCTION: ${{ inputs.production && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +43,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check source and release context
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$DIRSYNC_PRODUCTION" == true ]]; then
+            test "$GITHUB_EVENT_NAME" = push
+            test "$GITHUB_REF" = refs/heads/main
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
@@ -37,7 +64,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev desktop-file-utils
       - run: npm ci
+      - run: node packaging/version.mjs
+      - run: npm run check
+      - run: npm test
       - run: npm run build
+      - run: go mod verify
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          unformatted="$(git ls-files -z -- '*.go' | xargs -0 gofmt -l)"
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go vet -mod=readonly -tags production ./...
+      - run: go test -mod=readonly -tags production ./...
       - name: Build Windows application
         if: runner.os == 'Windows'
         run: go build -mod=readonly -trimpath -tags production -ldflags="-H windowsgui" -o bin/dirsync.exe .
@@ -49,7 +90,7 @@ jobs:
       - name: Build Linux application
         if: runner.os == 'Linux'
         run: go build -mod=readonly -trimpath -tags production -o bin/dirsync .
-      - name: Build and test the Windows installer
+      - name: Fetch the verified NSIS compiler
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -59,14 +100,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not download NSIS.' }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '56581f90db321581c5381193d796fffcf2d24b2f8fed2160a6c6a3baa67f2c4f') { throw 'NSIS checksum mismatch.' }
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+      - name: Package and test Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           $compiler = Join-Path $env:RUNNER_TEMP 'nsis-3.12/makensis.exe'
-          ./packaging/windows/package.ps1 -MakeNSIS $compiler
           ./packaging/windows/smoke.ps1 -MakeNSIS $compiler
+          if ($env:DIRSYNC_PRODUCTION -ne 'true') { ./packaging/windows/package.ps1 -MakeNSIS $compiler }
+      - name: Sign and package Windows
+        if: runner.os == 'Windows' && inputs.production
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./packaging/windows/sign-and-package.ps1 -MakeNSIS (Join-Path $env:RUNNER_TEMP 'nsis-3.12/makensis.exe')
+      - name: Build the preview macOS disk image
+        if: runner.os == 'macOS' && !inputs.production
+        shell: bash
+        run: bash packaging/macos/package.sh
+      - name: Sign and notarize the macOS disk image
+        if: runner.os == 'macOS' && inputs.production
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: bash packaging/macos/sign-and-package.sh
       - name: Build and test the macOS disk image
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          bash packaging/macos/package.sh
           volume="$(mktemp -d)"
           installed="$(mktemp -d)"
           hdiutil attach -readonly -nobrowse -mountpoint "$volume" dist/*.dmg
@@ -124,11 +190,19 @@ jobs:
             digest=$(sed -n "s/^sha256sums=(.\([0-9a-f]*\).)$/\1/p" PKGBUILD)
             printf "%s  dirsync-source.tar.gz\n" "$digest" | sha256sum -c
           '
+      - name: Record package integrity and source commit
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.os }}
+        run: node packaging/artifacts.mjs record dist "$PLATFORM"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dirsync-packages-${{ matrix.os }}
+          name: dirsync-platform-${{ matrix.os }}
           if-no-files-found: error
+          retention-days: 7
+          overwrite: true
           path: |
+            dist/build.json
             dist/*_setup.exe
             dist/*.dmg
             dist/*.AppImage
@@ -136,3 +210,35 @@ jobs:
             dist/*.rpm
             dist/*.pkg.tar.zst
             dist/*-arch-source.tar.gz
+
+
+  package-gate:
+    name: Package gate
+    needs: installers
+    if: always()
+    runs-on: ubuntu-24.04
+    env:
+      DIRSYNC_PRODUCTION: ${{ inputs.production && 'true' || 'false' }}
+    steps:
+      - name: Require successful platform jobs
+        env:
+          RESULT: ${{ needs.installers.result }}
+        run: test "$RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: dirsync-platform-*
+          path: packages
+      - run: node packaging/artifacts.mjs collect packages verified
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dirsync-verified-${{ github.sha }}
+          path: verified/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
