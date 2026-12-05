@@ -1,0 +1,9 @@
+DirSync is MIT licensed. The separate AppImage launcher is AppImage
+type2-runtime release 20251108 and includes upstream third-party components
+under their own licenses. The runtime license and notices are next to this file.
+
+Versioned runtime source, dependency references and build scripts:
+https://github.com/AppImage/type2-runtime/tree/20251108
+
+The AppDir can be extracted with --appimage-extract and repackaged with
+appimagetool --runtime-file using a replacement runtime.

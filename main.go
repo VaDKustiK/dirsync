@@ -38,10 +38,15 @@ func main() {
 	listen := flag.String("listen", "", "override the local TCP bind address")
 	deviceName := flag.String("name", "", "override the displayed device name")
 	noDiscovery := flag.Bool("no-discovery", false, "disable multicast discovery for this instance")
+	showVersion := flag.Bool("version", false, "print the installed version and exit")
 	flag.Parse()
 	var metadata struct{ Version string }
 	if err := json.Unmarshal(packageMetadata, &metadata); err != nil {
 		log.Fatal(err)
+	}
+	if *showVersion {
+		fmt.Println(metadata.Version)
+		return
 	}
 	name := "DirSync"
 	instanceID := "app.dirsync.desktop"

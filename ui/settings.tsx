@@ -1,6 +1,16 @@
 import { useState } from "react";
 import { pairCall } from "./directory-pairs.tsx";
-import { type readTheme, themes } from "./theme.ts";
+import { type readTheme, resetPreferences, themes } from "./theme.ts";
+
+const uninstallGuides: Record<string, string> = {
+	windows:
+		"Close DirSync, then choose DirSync in Windows Settings under Installed apps and select Uninstall.",
+	darwin: "Quit DirSync, then move DirSync.app from Applications to the Trash.",
+	appimage:
+		"Close DirSync, then remove the AppImage and any shortcut you created for it.",
+	linux:
+		"Close DirSync. Use your package manager to remove dirsync, with apt remove dirsync, dnf remove dirsync, or pacman -R dirsync.",
+};
 
 export function Settings({
 	theme,
@@ -17,6 +27,8 @@ export function Settings({
 }) {
 	const [report, setReport] = useState("");
 	const [confirmClear, setConfirmClear] = useState(false);
+	const [confirmRemove, setConfirmRemove] = useState(false);
+	const [uninstallGuide, setUninstallGuide] = useState("");
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -100,6 +112,76 @@ export function Settings({
 							Keep history
 						</button>
 					</div>
+				)}
+			</section>
+			<section
+				className="panel device-panel"
+				aria-labelledby="settings-installation"
+			>
+				<h2 id="settings-installation">Installation</h2>
+				<div className="folder-actions">
+					<button
+						className="action"
+						type="button"
+						disabled={busy}
+						onClick={() =>
+							void perform(async () => {
+								const platform = await pairCall<string>("InstallationPlatform");
+								setUninstallGuide(
+									uninstallGuides[platform] ??
+										"Close DirSync, then use your operating system's application manager to remove it.",
+								);
+							})
+						}
+					>
+						Uninstall DirSync
+					</button>
+					{!confirmRemove && (
+						<button
+							className="action"
+							type="button"
+							disabled={busy}
+							onClick={() => setConfirmRemove(true)}
+						>
+							Remove local app data
+						</button>
+					)}
+				</div>
+				{uninstallGuide && <p role="status">{uninstallGuide}</p>}
+				{confirmRemove && (
+					<fieldset>
+						<legend>Confirm app data removal</legend>
+						<p>
+							Remove saved pairs, device trust, transfer history, and
+							preferences, then close DirSync? Files in your sync folders stay
+							in place.
+						</p>
+						<div className="folder-actions">
+							<button
+								className="action"
+								type="button"
+								disabled={busy}
+								onClick={() => setConfirmRemove(false)}
+							>
+								Keep app data
+							</button>
+							<button
+								className="action"
+								type="button"
+								disabled={busy}
+								onClick={() =>
+									void perform(async () => {
+										await pairCall("RemoveLocalData");
+										resetPreferences(window.localStorage);
+										const { Application } = await import("@wailsio/runtime");
+										await Application.Quit();
+									})
+								}
+							>
+								Remove data and close
+							</button>
+						</div>
+					</fieldset>
 				)}
 			</section>
 			<section

@@ -1,0 +1,27 @@
+pkgname=dirsync
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Copy missing files between devices over an approved connection'
+arch=('x86_64')
+url='https://github.com/VaDKustiK/dirsync'
+license=('MIT')
+depends=('gtk4' 'webkitgtk-6.0' 'glibc>=2.39')
+makedepends=('go' 'nodejs' 'npm' 'pkgconf')
+source=('dirsync-source.tar.gz')
+sha256sums=('@SHA256@')
+
+build() {
+  cd "$srcdir"
+  npm ci
+  npm run build
+  go build -mod=readonly -trimpath -tags production -o dirsync .
+}
+
+package() {
+  cd "$srcdir"
+  install -Dm755 dirsync "$pkgdir/usr/bin/dirsync"
+  install -Dm644 packaging/linux/app.dirsync.desktop.desktop "$pkgdir/usr/share/applications/app.dirsync.desktop.desktop"
+  install -Dm644 src/icons/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/app.dirsync.desktop.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/dirsync/LICENSE"
+  install -Dm644 ui/public/third-party-notices.txt "$pkgdir/usr/share/licenses/dirsync/third-party-notices.txt"
+}

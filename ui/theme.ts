@@ -26,3 +26,8 @@ export function readConfirmSync(storage: ThemeStorage) {
 export function saveConfirmSync(storage: ThemeStorage, enabled: boolean) {
 	storage.setItem(confirmSyncKey, String(enabled));
 }
+
+export function resetPreferences(storage: Pick<Storage, "removeItem">) {
+	storage.removeItem(themeKey);
+	storage.removeItem(confirmSyncKey);
+}

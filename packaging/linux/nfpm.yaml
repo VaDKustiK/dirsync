@@ -1,0 +1,37 @@
+name: dirsync
+arch: amd64
+platform: linux
+version: ${DIRSYNC_VERSION}
+release: "1"
+maintainer: DirSync maintainers <87494071+VaDKustiK@users.noreply.github.com>
+description: Copy missing files between devices over an approved connection.
+homepage: https://github.com/VaDKustiK/dirsync
+license: MIT
+section: utils
+priority: optional
+overrides:
+  deb:
+    depends: [libgtk-4-1, libwebkitgtk-6.0-4, "libc6 (>= 2.39)"]
+  rpm:
+    depends: [gtk4, webkitgtk6.0, "glibc >= 2.39"]
+  archlinux:
+    depends: [gtk4, webkitgtk-6.0, "glibc>=2.39"]
+contents:
+  - src: bin/dirsync
+    dst: /usr/bin/dirsync
+    file_info:
+      mode: 0755
+  - src: packaging/linux/app.dirsync.desktop.desktop
+    dst: /usr/share/applications/app.dirsync.desktop.desktop
+  - src: src/icons/icon.png
+    dst: /usr/share/icons/hicolor/256x256/apps/app.dirsync.desktop.png
+  - src: LICENSE
+    dst: /usr/share/licenses/dirsync/LICENSE
+  - src: ui/public/third-party-notices.txt
+    dst: /usr/share/licenses/dirsync/third-party-notices.txt
+  - src: LICENSE
+    dst: /usr/share/doc/dirsync/copyright
+    packager: deb
+  - src: ui/public/third-party-notices.txt
+    dst: /usr/share/doc/dirsync/third-party-notices.txt
+    packager: deb

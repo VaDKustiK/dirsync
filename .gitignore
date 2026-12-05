@@ -3,6 +3,7 @@
 /node_modules/
 /ui/dist/
 /bin/
+/dist/
 /src/target/
 /src/gen/
 /.npm-cache/

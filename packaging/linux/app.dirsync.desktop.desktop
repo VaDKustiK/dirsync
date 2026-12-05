@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DirSync
+Comment=Copy missing files between devices
+Exec=dirsync
+Icon=app.dirsync.desktop
+Categories=Utility;FileTools;
+Terminal=false

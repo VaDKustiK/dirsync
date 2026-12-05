@@ -68,6 +68,29 @@ Cancelling a run from the initiating device pauses its schedule. Cancelling from
 
 Settings includes an optional confirmation before Manual Sync and a diagnostic summary that omits device names, filenames and folder paths. The Transfers page keeps the latest 20 local results. You can clear those summaries in Settings. DirSync asks before closing a window with an active transfer.
 
+## Install, upgrade and remove DirSync
+
+Close DirSync before replacing or removing its application files. Upgrades and uninstallation preserve the DirSync profile. In **Settings → Installation**, use **Remove local app data** before uninstalling if you want to clear preferences, device trust, directory pairs and transfer history. This leaves synchronized folders alone. The webview manages its own cache.
+
+| Platform | Install or upgrade | Remove |
+| --- | --- | --- |
+| Windows x64 | Run the NSIS setup. It uses one per-user install at `%LOCALAPPDATA%\Programs\DirSync`. Install the [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download) if setup reports it missing. | Use **Settings → Apps → Installed apps**. |
+| macOS 15+, Intel or Apple Silicon | Open the DMG for your processor and drag DirSync to **Applications**. Replace the earlier `DirSync.app` during upgrades. | Move `DirSync.app` to Trash. |
+| Debian 13, Ubuntu 24.04+ and compatible distributions | Run `sudo apt install ./dirsync_VERSION_amd64.deb`. Use the same command with the newer package to upgrade. | `sudo apt remove dirsync` |
+| Fedora and compatible distributions | Run `sudo dnf install ./dirsync-VERSION-1.x86_64.rpm`. Use `dnf upgrade` with the newer package. | `sudo dnf remove dirsync` |
+| Arch and compatible distributions | Run `sudo pacman -U ./dirsync-VERSION-1-x86_64.pkg.tar.zst`. | `sudo pacman -R dirsync` |
+| Linux x64 AppImage | Make it executable and run it. It uses host GTK 4, WebKitGTK 6.0 and glibc 2.39 or newer. If mounting with FUSE is unavailable, use `--appimage-extract-and-run`. Replace the AppImage to upgrade. | Remove the AppImage and any shortcuts you created for it. |
+
+The **Packaging** GitHub Actions workflow builds and validates preview artifacts. These builds use no Windows publisher signature or Apple notarization. Networked device and native GUI checks remain separate.
+
+### Build packages locally
+
+Start with `npm ci` and `npm run build`. Build the executable on the target architecture, then run the packager for that OS. All packagers read the version from `package.json` and write output under `dist/`.
+
+- **Windows** — `go build -mod=readonly -tags production -ldflags="-H windowsgui" -o bin/dirsync.exe .`, then `./packaging/windows/package.ps1` with NSIS installed. Use `-MakeNSIS` for a portable compiler.
+- **macOS** — set `MACOSX_DEPLOYMENT_TARGET=15.0`, run `go build -mod=readonly -tags production -o bin/dirsync .`, then `bash packaging/macos/package.sh`.
+- **Linux** — build `bin/dirsync` on Ubuntu 24.04 x64 using the native dependencies above. Run `bash packaging/linux/tools.sh <existing-tools-directory>`, add that directory to `PATH`, and set `APPIMAGE_RUNTIME` to its `runtime-x86_64` file before running `bash packaging/linux/package.sh`. The Arch source bundle is built from the committed tree with `bash packaging/arch/source.sh`. Extract it and run `makepkg` as a regular user on Arch with the build dependencies installed.
+
 ## Verify or build
 
 ```sh
