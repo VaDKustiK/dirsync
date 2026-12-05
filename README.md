@@ -4,6 +4,8 @@ DirSync is a desktop utility for copying missing files between two computers. It
 
 ## Run locally
 
+To try an installable build first, follow the [candidate testing guide](packaging/TESTING.md).
+
 Install Go 1.27.4 or newer and Node.js 24 or newer with npm. See the [Wails platform prerequisites](https://wails.io/quick-start/installation/) for your OS.
 
 - Windows needs the WebView2 Runtime.
@@ -26,7 +28,7 @@ Filter or search the paginated preview, then select missing files individually, 
 
 ## Connect two devices
 
-Open **Devices** and click **Go online** on both computers. Choose a nearby device or enter the address displayed on the other computer, including its port. For a new device, compare the pairing code on both screens and approve on each one. Use **Disconnect** to close the session or **Forget** to remove a saved identity. Pairing establishes a device connection. Folder sharing will be added separately.
+Open **Devices** and click **Go online** on both computers. Choose a nearby device or enter the address displayed on the other computer, including its port. For a new device, compare the pairing code on both screens and approve on each one. Use **Disconnect** to close the session or **Forget** to remove a saved identity. To share a folder with a connected device, create a directory pair and approve the folder on the device that owns it.
 
 For a local test with two independent identities, build the frontend and run these commands in separate terminals.
 

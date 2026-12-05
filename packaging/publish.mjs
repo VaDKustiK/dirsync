@@ -22,7 +22,7 @@ function verifyUploaded(uploaded, expected, complete) {
 			entry.size !== asset.size ||
 			entry.digest !== `sha256:${asset.sha256}`
 		) {
-			throw new Error(`Unexpected or incomplete draft asset ${entry.name}.`);
+			throw new Error(`Unexpected or incomplete release asset ${entry.name}.`);
 		}
 		seen.add(entry.name);
 	}
@@ -44,7 +44,7 @@ async function matchingRelease(api, tag) {
 	}
 }
 
-export async function publishBundle({ dir, version, commit, api, upload }) {
+async function releaseAssets(dir, version, commit) {
 	const { packages } = await verifyBundle(dir, version, commit, true);
 	const assets = [...packages];
 	for (const name of ["release-manifest.json", "SHA256SUMS.txt"]) {
@@ -55,6 +55,31 @@ export async function publishBundle({ dir, version, commit, api, upload }) {
 			sha256: await sha256(file),
 		});
 	}
+	return assets;
+}
+
+export async function verifyPublishedBundle({ dir, version, commit, api }) {
+	const assets = await releaseAssets(dir, version, commit);
+	const tag = `v${version}`;
+	const release = await api(`/releases/tags/${tag}`);
+	if (
+		release.tag_name !== tag ||
+		release.draft !== false ||
+		release.prerelease !== false
+	) {
+		throw new Error(`Expected a published production release for ${tag}.`);
+	}
+	assertTag(await api(`/git/ref/tags/${tag}`), commit);
+	verifyUploaded(
+		await api(`/releases/${release.id}/assets?per_page=100`),
+		assets,
+		true,
+	);
+	return release.html_url;
+}
+
+export async function publishBundle({ dir, version, commit, api, upload }) {
+	const assets = await releaseAssets(dir, version, commit);
 	const tag = `v${version}`;
 	const marker = `<!-- dirsync-release-commit: ${commit} -->`;
 	let draft = await matchingRelease(api, tag);
@@ -173,15 +198,30 @@ if (
 	) {
 		throw new Error("Publication requires the approved main push workflow.");
 	}
-	const dir = process.argv[2];
+	const [command, dir] = process.argv.slice(2);
 	const version = packageVersion();
-	if (!dir || process.env.RELEASE_VERSION !== version)
+	if (
+		(command !== "publish" && command !== "verify") ||
+		!dir ||
+		process.env.RELEASE_VERSION !== version
+	)
 		throw new Error("Unexpected approved release version.");
 	const client = github(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN);
+	const input = { dir, version, commit: process.env.GITHUB_SHA, ...client };
+	if (command === "verify") {
+		console.log(
+			`Verified published release ${await verifyPublishedBundle(input)}`,
+		);
+	} else {
+		console.log(`Published ${await publishApprovedBundle(input)}`);
+	}
+}
+
+async function publishApprovedBundle(input) {
 	const runID = process.env.GITHUB_RUN_ID;
 	if (!/^\d+$/.test(runID ?? ""))
 		throw new Error("The GitHub run ID is required.");
-	const reviews = await client.api(`/actions/runs/${runID}/approvals`);
+	const reviews = await input.api(`/actions/runs/${runID}/approvals`);
 	if (
 		!reviews.some(
 			(review) =>
@@ -195,11 +235,5 @@ if (
 			"An explicit approval for the production environment is required.",
 		);
 	}
-	const url = await publishBundle({
-		dir,
-		version,
-		commit: process.env.GITHUB_SHA,
-		...client,
-	});
-	console.log(`Published ${url}`);
+	return publishBundle(input);
 }

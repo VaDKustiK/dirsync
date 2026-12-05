@@ -11,7 +11,7 @@ import {
 	sha256,
 	verifyBundle,
 } from "./artifacts.mjs";
-import { publishBundle } from "./publish.mjs";
+import { publishBundle, verifyPublishedBundle } from "./publish.mjs";
 import { compareVersions, validateVersion } from "./version.mjs";
 
 const version = "1.2.3";
@@ -127,6 +127,8 @@ function fakeGitHub({
 			if (method !== "GET") changes.push(`${method} ${path}`);
 			if (path === "/releases?per_page=100&page=1")
 				return release ? [release] : [];
+			if (path === `/releases/tags/v${version}`)
+				return { prerelease: false, ...release };
 			if (path === `/git/ref/tags/v${version}`) return tag;
 			if (path === "/git/refs" && method === "POST") {
 				tag = { object: { type: "commit", sha: data.sha } };
@@ -188,9 +190,57 @@ test("publish writes a draft, verifies every remote digest and rejects duplicate
 	const damaged = fakeGitHub({ damaged: true });
 	await assert.rejects(
 		publishBundle({ ...input, ...damaged }),
-		/incomplete draft asset/,
+		/incomplete release asset/,
 	);
 	assert.deepEqual(damaged.changes, ["POST /git/refs", "POST /releases"]);
+});
+
+test("read-only verification checks the published tag, asset set and digests", async (t) => {
+	const { incoming, out } = await files(t);
+	await collectArtifacts(incoming, out, version, commit, true);
+	const github = fakeGitHub();
+	const input = { dir: out, version, commit };
+	await publishBundle({ ...input, ...github });
+	const verify = (override) =>
+		verifyPublishedBundle({
+			...input,
+			async api(path, options) {
+				assert.equal(options?.method, undefined);
+				const response = await github.api(path);
+				return override ? override(path, response) : response;
+			},
+		});
+	await verify();
+	await assert.rejects(
+		verify((path, response) =>
+			path.startsWith("/releases/tags/")
+				? { ...response, draft: true }
+				: response,
+		),
+		/published production release/,
+	);
+	await assert.rejects(
+		verify((path, response) =>
+			path.startsWith("/git/ref/")
+				? { object: { type: "commit", sha: "b".repeat(40) } }
+				: response,
+		),
+		/tag does not point/,
+	);
+	await assert.rejects(
+		verify((path, response) =>
+			path.includes("/assets?") ? response.slice(1) : response,
+		),
+		/complete verified asset set/,
+	);
+	await assert.rejects(
+		verify((path, response) =>
+			path.includes("/assets?")
+				? [{ ...response[0], digest: "sha256:changed" }, ...response.slice(1)]
+				: response,
+		),
+		/incomplete release asset/,
+	);
 });
 
 test("retry resumes the same draft without reuploading matching assets", async (t) => {

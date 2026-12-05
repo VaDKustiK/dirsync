@@ -20,20 +20,51 @@ function Install-TestPackage {
     if ($p.ExitCode -ne 0) { throw "Test install failed with exit code $($p.ExitCode)." }
 }
 
+function Wait-TestBinaryUnlocked([string]$Path, [switch]$Replace) {
+    if (!(Test-Path -LiteralPath $Path)) { return }
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            $file = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                if ($Replace) {
+                    $fixture = [Text.Encoding]::ASCII.GetBytes('older-version binary surrogate')
+                    $file.SetLength(0)
+                    $file.Write($fixture, 0, $fixture.Length)
+                }
+            } finally {
+                $file.Dispose()
+            }
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 0xffff) -notin 32,33 -or $attempt -eq 29) {
+                throw
+            }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+}
+
+$binary = Join-Path $install 'DirSync.exe'
 try {
     Install-TestPackage
-    $binary = Join-Path $install 'DirSync.exe'
     $original = (Get-FileHash $binary).Hash
+    $notices = (Get-FileHash (Join-Path $install 'third-party-notices.txt')).Hash
+    if ($notices -ne (Get-FileHash (Join-Path $repo 'ui\public\third-party-notices.txt')).Hash) {
+        throw 'The installed third-party notices do not match the repository copy.'
+    }
     if (!(Test-Path $shortcut) -or (Get-ItemPropertyValue $registry 'DisplayVersion') -ne $version) {
         throw 'The installed app is missing its shortcut or registration.'
     }
     $stdout = Join-Path $fixture 'version.txt'
     $p = Start-Process -FilePath $binary -ArgumentList '--version' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $stdout
     if ($p.ExitCode -ne 0 -or (Get-Content $stdout -Raw).Trim() -ne $version) { throw 'Installed binary version check failed.' }
+    Wait-TestBinaryUnlocked $binary
     Install-TestPackage
     Set-ItemProperty $registry 'DisplayVersion' '0.0.0'
-    Set-Content $binary 'older-version binary surrogate'
+    Wait-TestBinaryUnlocked $binary -Replace
     Set-Content (Join-Path $install 'user-file.txt') 'unmanaged sentinel'
+    Wait-TestBinaryUnlocked $binary
     Install-TestPackage
     if ((Get-FileHash $binary).Hash -ne $original -or (Get-ItemPropertyValue $registry 'DisplayVersion') -ne $version) {
         throw 'The upgrade did not restore the new binary and registered version.'
@@ -42,6 +73,7 @@ try {
 } finally {
     $uninstaller = Join-Path $install 'Uninstall.exe'
     if (Test-Path $uninstaller) {
+        Wait-TestBinaryUnlocked $binary
         $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
         if ($p.ExitCode -ne 0) { throw "Test uninstall failed with exit code $($p.ExitCode)." }
     }
