@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Peer = {
 	id: string;
@@ -30,6 +30,10 @@ const platforms: Record<string, string> = {
 	darwin: "macOS",
 };
 
+function deviceName(peer: Peer) {
+	return peer.name.trim() || peer.address;
+}
+
 async function deviceCall<T>(
 	method: string,
 	...args: (string | number | boolean)[]
@@ -38,16 +42,23 @@ async function deviceCall<T>(
 	return Call.ByName(`dirsync/src/devices.Service.${method}`, ...args);
 }
 
-export function useDeviceStatus(enabled: boolean) {
+export function useDeviceStatus() {
 	const [status, setStatus] = useState<DeviceStatus>();
+	const request = useRef(0);
+
+	const refreshStatus = useCallback(async () => {
+		const current = ++request.current;
+		const next = await deviceCall<DeviceStatus>("Status");
+		if (current === request.current) setStatus(next);
+	}, []);
+
 	useEffect(() => {
-		if (!enabled || window.location.hostname === "127.0.0.1") return;
+		if (window.location.hostname === "127.0.0.1") return;
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		async function refresh() {
 			try {
-				const next = await deviceCall<DeviceStatus>("Status");
-				if (!stopped) setStatus(next);
+				await refreshStatus();
 			} catch {
 				// The browser preview has no desktop bridge.
 			}
@@ -56,13 +67,20 @@ export function useDeviceStatus(enabled: boolean) {
 		void refresh();
 		return () => {
 			stopped = true;
+			request.current++;
 			clearTimeout(timer);
 		};
-	}, [enabled]);
-	return status;
+	}, [refreshStatus]);
+	return { status, refreshStatus };
 }
 
-export function Devices({ status }: { status?: DeviceStatus }) {
+export function Devices({
+	status,
+	refreshStatus,
+}: {
+	status?: DeviceStatus;
+	refreshStatus: () => Promise<void>;
+}) {
 	const [address, setAddress] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
@@ -72,6 +90,7 @@ export function Devices({ status }: { status?: DeviceStatus }) {
 		setError("");
 		try {
 			await deviceCall(method, ...args);
+			await refreshStatus();
 		} catch (err) {
 			setError(String(err));
 		} finally {
@@ -87,39 +106,56 @@ export function Devices({ status }: { status?: DeviceStatus }) {
 
 	return (
 		<div className="devices">
-			<section className="panel device-panel" aria-labelledby="device-self">
+			<section
+				className="panel device-panel this-device"
+				aria-labelledby="device-self"
+			>
+				<h2 id="device-self">This device</h2>
 				<div className="device-heading">
-					<div>
-						<h2 id="device-self">{status.name}</h2>
+					<div className="device-identity">
+						<strong>{status.name}</strong>
 						<p>{status.online ? "Available for connections" : "Offline"}</p>
 					</div>
 					<button
-						className="action primary-action"
-						disabled={busy}
+						className="online-switch"
+						role="switch"
+						aria-checked={status.online}
+						aria-disabled={busy}
 						type="button"
-						onClick={() => run(status.online ? "Stop" : "Start")}
+						onClick={() => {
+							if (!busy) void run(status.online ? "Stop" : "Start");
+						}}
 					>
-						{status.online ? "Go offline" : "Go online"}
+						Online
+						<span className="switch-track" aria-hidden="true" />
 					</button>
 				</div>
-				{status.addresses.length > 0 && (
-					<div className="device-addresses">
-						{status.addresses.map((item) => (
-							<code key={item}>{item}</code>
-						))}
-					</div>
-				)}
+				<dl className="local-address">
+					<dt>Local IP and port</dt>
+					<dd className="device-addresses">
+						{status.addresses.length > 0
+							? status.addresses.map((item) => <code key={item}>{item}</code>)
+							: status.online
+								? "No address available"
+								: "Go online to see your address"}
+					</dd>
+				</dl>
 				{status.message && <p role="status">{status.message}</p>}
 				{error && <p role="alert">{error}</p>}
 				{status.phase !== "idle" && (
 					<div className="device-session" aria-live="polite">
 						<h3>
 							{status.phase === "connected"
-								? `Connected to ${peer?.name}`
+								? `Connected to ${peer ? deviceName(peer) : "other device"}`
 								: peer
-									? `Pair with ${peer.name}`
+									? `Pair with ${deviceName(peer)}`
 									: "Connecting…"}
 						</h3>
+						{peer?.address && (
+							<p>
+								Peer address <code>{peer.address}</code>
+							</p>
+						)}
 						{status.code && (
 							<>
 								<p>
@@ -166,11 +202,14 @@ export function Devices({ status }: { status?: DeviceStatus }) {
 				)}
 			</section>
 
-			<section className="panel device-panel" aria-labelledby="device-nearby">
+			<section
+				className="panel device-panel nearby-devices"
+				aria-labelledby="device-nearby"
+			>
 				<h2 id="device-nearby">Nearby devices</h2>
 				{status.discovery && <p>{status.discovery}</p>}
 				{status.discovered.length === 0 && !status.discovery && (
-					<p>
+					<p className="device-empty">
 						{status.online
 							? "No nearby DirSync devices found."
 							: "Go online to look for nearby devices."}
@@ -224,7 +263,7 @@ export function Devices({ status }: { status?: DeviceStatus }) {
 
 			{status.trusted.length > 0 && (
 				<section
-					className="panel device-panel"
+					className="panel device-panel trusted-devices"
 					aria-labelledby="device-trusted"
 				>
 					<h2 id="device-trusted">Trusted devices</h2>
@@ -268,12 +307,15 @@ export function Devices({ status }: { status?: DeviceStatus }) {
 
 function DeviceDetails({ peer }: { peer: Peer }) {
 	return (
-		<div>
-			<strong>{peer.name}</strong>
-			<small>
-				{platforms[peer.os] ?? peer.os} · {peer.version} · {peer.address}
-				{peer.trusted && " · Trusted"}
-			</small>
+		<div className="device-summary">
+			<span className="device-icon machine-icon" aria-hidden="true" />
+			<div>
+				<strong>{deviceName(peer)}</strong>
+				<small>
+					{platforms[peer.os] ?? peer.os} · {peer.version}
+					{peer.trusted && " · Trusted"}
+				</small>
+			</div>
 		</div>
 	);
 }

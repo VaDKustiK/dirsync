@@ -59,7 +59,10 @@ export function Transfers({
 				!history?.length && (
 					<section className="panel empty-state">
 						<h2>No transfers</h2>
-						<p>Start a sync from a directory pair’s comparison.</p>
+						<p>
+							Approve incoming sync requests and see progress and recent results
+							here.
+						</p>
 					</section>
 				)
 			)}

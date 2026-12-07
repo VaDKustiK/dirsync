@@ -135,7 +135,7 @@ func main() {
 		MinWidth:         560,
 		MinHeight:        440,
 		URL:              "/",
-		BackgroundColour: application.NewRGB(17, 19, 24),
+		BackgroundColour: application.NewRGB(20, 23, 22),
 	})
 	var quitting, asking atomic.Bool
 	confirmClose = func(continueClose func()) bool {

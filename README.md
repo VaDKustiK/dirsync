@@ -22,7 +22,7 @@ go run -tags production .
 
 Open **Settings**, choose **Light**, close the window and launch again to check that the theme is retained. **System** follows the OS appearance. For frontend work alone, run `npm run dev` and open `http://127.0.0.1:1420`. The standalone browser preview and the desktop app have separate webview storage.
 
-In **Directory Pairs**, choose a local source and destination with the native pickers. Use **Quick** to compare paths and sizes, or **Verified** to check same-size files with SHA-256. Click **Compare folders** to review the results. You can cancel the comparison while it runs.
+In **Overview**, open **Local comparison** or **Compare local folders**. Choose a local source and destination with the native pickers. Use **Quick** to compare paths and sizes, or **Verified** to check same-size files with SHA-256. Click **Compare folders** to review the results. You can cancel the comparison while it runs.
 
 Filter or search the paginated preview, then select missing files individually, by folder, or all at once. The preview shows the selected file and folder counts and total bytes. Names that differ only by case or Unicode normalization are treated as conflicts for portability. Folder approvals last for the current app session, and each comparison starts with a fresh selection. The preview is read-only.
 
